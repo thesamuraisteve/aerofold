@@ -257,6 +257,14 @@ var WINGS = {
     description: "Broad double-folded wings catch updrafts effortlessly and resist stalls at low airspeed.",
     stats: { speed: 14, agility: 26, armor: 24, firepower: 10, boost: 26 },
     physics: { maxSpeedBonus: -20, turnBonus: 0.5, stallRes: 0.96 }
+  },
+  "tomcat-sweep": {
+    id: "tomcat-sweep",
+    name: "Variable-Sweep Tomcat",
+    tagline: "Swing-Wing Carrier Fighter",
+    description: "Swept shoulder gloves and twin-creased wing roots blend high cruise speed with crisp dogfight turns.",
+    stats: { speed: 30, agility: 26, armor: 18, firepower: 18, boost: 18 },
+    physics: { maxSpeedBonus: 62, turnBonus: 0.45, stallRes: 0.82 }
   }
 };
 var TAILS = {
@@ -440,6 +448,15 @@ var PAPER_STOCKS = {
     defaultAccent: "#fef3c7",
     creaseColor: "#fca5a5",
     pattern: "matte"
+  },
+  "holo-violet": {
+    id: "holo-violet",
+    name: "Holo Violet Foil",
+    description: "Iridescent prism cardstock with violet-cyan shimmer and silver fold highlights.",
+    defaultPrimary: "#5b21b6",
+    defaultAccent: "#38bdf8",
+    creaseColor: "#c4b5fd",
+    pattern: "holo"
   }
 };
 var DECALS = {
@@ -447,7 +464,8 @@ var DECALS = {
   "wing-stripes": { id: "wing-stripes", name: "Wing Stripes", description: "Twin racing stripes across each wing panel." },
   "ace-star": { id: "ace-star", name: "Ace Star", description: "Squadron star emblems stamped on the wings." },
   "shark-mouth": { id: "shark-mouth", name: "Shark Mouth", description: "Fierce painted nose-art teeth & eyes." },
-  "chevron-bolt": { id: "chevron-bolt", name: "Chevron Bolt", description: "Swept supersonic chevrons along the fuselage." }
+  "chevron-bolt": { id: "chevron-bolt", name: "Chevron Bolt", description: "Swept supersonic chevrons along the fuselage." },
+  "roundel-emblem": { id: "roundel-emblem", name: "Sky Roundel", description: "Concentric air-force bullseyes stamped on both wings." }
 };
 var WING_LIST = Object.values(WINGS);
 var TAIL_LIST = Object.values(TAILS);
@@ -543,11 +561,17 @@ function computeAerodynamics(bp) {
   const grade = overall >= 76 ? "S" : overall >= 68 ? "A" : overall >= 60 ? "B" : "C";
   const maxStat = Math.max(speed, agility, armor, firepower, boost);
   let flightProfile = "Balanced Multirole Jet";
-  if (speed === maxStat && speed >= 75) flightProfile = "Supersonic Interceptor";
-  else if (agility === maxStat && agility >= 75) flightProfile = "Hyper-Agile Dogfighter";
-  else if (armor === maxStat && armor >= 72) flightProfile = "Armored Origami Gunship";
-  else if (firepower === maxStat && firepower >= 78) flightProfile = "Heavy Strike Fighter";
-  else if (boost === maxStat && boost >= 75) flightProfile = "Thermal Afterburner Racer";
+  if (speed === maxStat && speed >= 75) {
+    flightProfile = agility >= 74 ? "Swing-Wing Strike Fighter" : "Supersonic Interceptor";
+  } else if (agility === maxStat && agility >= 75) {
+    flightProfile = agility >= 84 ? "Apex Agile Dogfighter" : firepower >= 74 ? "Tactical Strike Ace" : "Hyper-Agile Dogfighter";
+  } else if (armor === maxStat && armor >= 72) {
+    flightProfile = "Armored Origami Gunship";
+  } else if (firepower === maxStat && firepower >= 78) {
+    flightProfile = "Heavy Strike Fighter";
+  } else if (boost === maxStat && boost >= 75) {
+    flightProfile = "Thermal Afterburner Racer";
+  }
   const maxSpeed = 290 + (wing.physics.maxSpeedBonus ?? 0) + (nose.physics.speedBonus ?? 0) + prop.stats.speed * 2.2;
   const cruiseSpeed = maxSpeed * 0.62;
   const stallResistance = clamp((wing.physics.stallRes ?? 0.78) + (tail.physics.stallResBonus ?? 0), 0.55, 0.99);
@@ -864,6 +888,44 @@ function getWingPoints(bp) {
         wingMountX: 0,
         wingMountY: 18
       };
+    case "tomcat-sweep":
+      return {
+        noseX,
+        leftWing: [
+          [noseX, 0],
+          [12, -8],
+          [4, -14],
+          [-14, -31],
+          [-22, -28],
+          [-15, -13],
+          [-25, -11],
+          [-28, -5]
+        ],
+        rightWing: [
+          [noseX, 0],
+          [12, 8],
+          [4, 14],
+          [-14, 31],
+          [-22, 28],
+          [-15, 13],
+          [-25, 11],
+          [-28, 5]
+        ],
+        innerLeft: [
+          [noseX, 0],
+          [4, -8],
+          [-22, -7],
+          [-27, 0]
+        ],
+        innerRight: [
+          [noseX, 0],
+          [4, 8],
+          [-22, 7],
+          [-27, 0]
+        ],
+        wingMountX: -4,
+        wingMountY: 15
+      };
     case "classic-dart":
     default:
       return {
@@ -963,6 +1025,22 @@ function drawPaperStockOverlay(ctx, bp, pts, yScaleL, yScaleR) {
     grad.addColorStop(1, "rgba(146, 64, 14, 0.22)");
     ctx.fillStyle = grad;
     ctx.fillRect(-38, -40, 80, 80);
+  } else if (stock.pattern === "holo") {
+    const grad = ctx.createLinearGradient(-30, -32, 34, 32);
+    grad.addColorStop(0, "rgba(56, 189, 248, 0.36)");
+    grad.addColorStop(0.35, "rgba(232, 121, 249, 0.26)");
+    grad.addColorStop(0.68, "rgba(255, 255, 255, 0.24)");
+    grad.addColorStop(1, "rgba(56, 189, 248, 0.28)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(-38, -40, 80, 80);
+    ctx.strokeStyle = "rgba(224, 242, 254, 0.16)";
+    ctx.lineWidth = 1;
+    for (let i = -44; i <= 54; i += 8) {
+      ctx.beginPath();
+      ctx.moveTo(i, -40);
+      ctx.lineTo(i - 18, 40);
+      ctx.stroke();
+    }
   }
   ctx.restore();
 }
@@ -1131,6 +1209,28 @@ function renderPaperPlane(ctx, bp, options = {}) {
         ctx.arc(geom.noseX - 12, side * 7.5 * ys, 1.8, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = "#ffffff";
+      }
+    } else if (bp.decal === "roundel-emblem") {
+      for (const side of [-1, 1]) {
+        const ys = side < 0 ? yScaleLeft : yScaleRight;
+        const rx = -10;
+        const ry = side * 14.5 * ys;
+        ctx.save();
+        ctx.translate(rx, ry);
+        ctx.scale(1, ys);
+        ctx.fillStyle = bp.accentColor;
+        ctx.beginPath();
+        ctx.arc(0, 0, 5.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#f8fafc";
+        ctx.beginPath();
+        ctx.arc(0, 0, 3.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = bp.accentColor;
+        ctx.beginPath();
+        ctx.arc(0, 0, 1.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       }
     }
     ctx.restore();
@@ -1403,24 +1503,38 @@ function buildWavePlan(wave) {
     speedScale
   };
 }
-function pickSafeSpawnPosition(width, height, player, minDistance = 260, rng = Math.random) {
-  const margin = 42;
-  for (let attempt = 0; attempt < 16; attempt++) {
-    const edge = Math.floor(rng() * 4);
+function pickSafeSpawnPosition(width, height, player, minDistance = 320, rng = Math.random, preferTopAndSides = false) {
+  const margin = 44;
+  for (let attempt = 0; attempt < 24; attempt++) {
     let x = margin;
     let y = margin;
-    if (edge === 0) {
-      x = rng() * width;
-      y = -margin;
-    } else if (edge === 1) {
-      x = width + margin;
-      y = rng() * height;
-    } else if (edge === 2) {
-      x = rng() * width;
-      y = height + margin;
+    if (preferTopAndSides) {
+      const edgeRoll = rng();
+      if (edgeRoll < 0.56) {
+        x = width * (0.08 + rng() * 0.84);
+        y = -margin;
+      } else if (edgeRoll < 0.78) {
+        x = width + margin;
+        y = height * (0.06 + rng() * 0.44);
+      } else {
+        x = -margin;
+        y = height * (0.06 + rng() * 0.44);
+      }
     } else {
-      x = -margin;
-      y = rng() * height;
+      const edge = Math.floor(rng() * 4);
+      if (edge === 0) {
+        x = rng() * width;
+        y = -margin;
+      } else if (edge === 1) {
+        x = width + margin;
+        y = rng() * height;
+      } else if (edge === 2) {
+        x = rng() * width;
+        y = height + margin;
+      } else {
+        x = -margin;
+        y = rng() * height;
+      }
     }
     if (Math.hypot(x - player.x, y - player.y) >= minDistance) {
       return { x, y };
@@ -1428,7 +1542,7 @@ function pickSafeSpawnPosition(width, height, player, minDistance = 260, rng = M
   }
   return {
     x: player.x > width / 2 ? -margin : width + margin,
-    y: player.y > height / 2 ? -margin : height + margin
+    y: preferTopAndSides ? -margin : player.y > height / 2 ? -margin : height + margin
   };
 }
 
@@ -1518,6 +1632,8 @@ var DogfightArena = class {
     this.windStrength = 28;
     this.windTimer = 8;
     this.inThermal = false;
+    this.skyOffsetX = 0;
+    this.skyOffsetY = 0;
     this.screenShake = 0;
     this.elapsed = 0;
     this.rafId = null;
@@ -1621,7 +1737,7 @@ var DogfightArena = class {
     this.waveClearDelay = 0;
     this.player = {
       x: this.width * 0.5,
-      y: this.height * 0.62,
+      y: this.height * 0.72,
       vx: 0,
       vy: -this.stats.cruiseSpeed,
       angle: -Math.PI / 2,
@@ -1636,13 +1752,16 @@ var DogfightArena = class {
       fireTimer: 0,
       evadeTimer: 0,
       evadeCooldown: 0,
-      invulnTimer: 1,
+      invulnTimer: 2.5,
+      spawnShieldTimer: 2.5,
       spreadShotTimer: 0,
       overchargeTimer: 0,
       laserActiveTimer: 0,
       laserAngle: -Math.PI / 2,
       trail: []
     };
+    this.skyOffsetX = 0;
+    this.skyOffsetY = 0;
     this.initEnvironment();
     this.spawnWave(1);
     this.running = true;
@@ -1704,40 +1823,164 @@ var DogfightArena = class {
     this.canvas.removeEventListener("mousedown", this.handleMouseDown);
     window.removeEventListener("mouseup", this.handleMouseUp);
   }
+  createOrigamiCloudFacets(radius, variant) {
+    const r = radius;
+    if (variant % 3 === 0) {
+      return [
+        {
+          points: [
+            [-r * 1.15, r * 0.12],
+            [-r * 0.45, -r * 0.46],
+            [r * 0.05, -r * 0.14],
+            [-r * 0.36, r * 0.28]
+          ],
+          shade: "light"
+        },
+        {
+          points: [
+            [-r * 0.45, -r * 0.46],
+            [r * 0.36, -r * 0.56],
+            [r * 0.58, -r * 0.04],
+            [r * 0.05, -r * 0.14]
+          ],
+          shade: "light"
+        },
+        {
+          points: [
+            [r * 0.36, -r * 0.56],
+            [r * 1.18, r * 0.06],
+            [r * 0.58, -r * 0.04]
+          ],
+          shade: "mid"
+        },
+        {
+          points: [
+            [-r * 0.36, r * 0.28],
+            [r * 0.05, -r * 0.14],
+            [r * 0.58, -r * 0.04],
+            [r * 0.42, r * 0.36]
+          ],
+          shade: "mid"
+        },
+        {
+          points: [
+            [-r * 1.15, r * 0.12],
+            [-r * 0.36, r * 0.28],
+            [r * 0.42, r * 0.36],
+            [r * 1.18, r * 0.06],
+            [r * 0.68, r * 0.42],
+            [-r * 0.72, r * 0.4]
+          ],
+          shade: "shadow"
+        }
+      ];
+    }
+    if (variant % 3 === 1) {
+      return [
+        {
+          points: [
+            [-r * 1.05, r * 0.2],
+            [-r * 0.52, -r * 0.36],
+            [-r * 0.08, r * 0.05]
+          ],
+          shade: "light"
+        },
+        {
+          points: [
+            [-r * 0.52, -r * 0.36],
+            [r * 0.18, -r * 0.5],
+            [r * 0.32, r * 0.08],
+            [-r * 0.08, r * 0.05]
+          ],
+          shade: "light"
+        },
+        {
+          points: [
+            [r * 0.18, -r * 0.5],
+            [r * 1.05, r * 0.14],
+            [r * 0.32, r * 0.08]
+          ],
+          shade: "mid"
+        },
+        {
+          points: [
+            [-r * 1.05, r * 0.2],
+            [-r * 0.08, r * 0.05],
+            [r * 0.32, r * 0.08],
+            [r * 1.05, r * 0.14],
+            [r * 0.52, r * 0.38],
+            [-r * 0.58, r * 0.36]
+          ],
+          shade: "shadow"
+        }
+      ];
+    }
+    return [
+      {
+        points: [
+          [-r * 1.1, 0],
+          [-r * 0.15, -r * 0.38],
+          [r * 0.12, -r * 0.02]
+        ],
+        shade: "light"
+      },
+      {
+        points: [
+          [-r * 0.15, -r * 0.38],
+          [r * 1.1, -r * 0.04],
+          [r * 0.12, -r * 0.02]
+        ],
+        shade: "mid"
+      },
+      {
+        points: [
+          [-r * 1.1, 0],
+          [r * 0.12, -r * 0.02],
+          [-r * 0.08, r * 0.3]
+        ],
+        shade: "mid"
+      },
+      {
+        points: [
+          [r * 0.12, -r * 0.02],
+          [r * 1.1, -r * 0.04],
+          [-r * 0.08, r * 0.3]
+        ],
+        shade: "shadow"
+      }
+    ];
+  }
   initEnvironment() {
     this.clouds = [];
-    for (let i = 0; i < 14; i++) {
-      const depth = 0.16 + Math.random() * 0.4;
-      const radius = 44 + Math.random() * 68;
-      const puffs = Array.from({ length: 4 }, (_, idx) => ({
-        dx: (idx - 1.5) * radius * 0.45,
-        dy: (Math.random() - 0.5) * radius * 0.35,
-        r: radius * (0.55 + Math.random() * 0.35)
-      }));
+    for (let i = 0; i < 12; i++) {
+      const depth = 0.18 + i % 4 * 0.1 + Math.random() * 0.08;
+      const radius = 48 + depth * 95 + Math.random() * 24;
       this.clouds.push({
         x: Math.random() * this.width,
         y: Math.random() * this.height,
         radius,
         depth,
-        alpha: 0.1 + depth * 0.22,
-        puffs
+        alpha: 0.12 + depth * 0.24,
+        rotation: (Math.random() - 0.5) * 0.18,
+        facets: this.createOrigamiCloudFacets(radius, i)
       });
     }
+    this.clouds.sort((a, b) => a.depth - b.depth);
     this.thermals = [
       {
         id: this.nextId++,
-        x: this.width * 0.24,
-        y: this.height * 0.32,
-        radius: 108,
+        x: this.width * 0.22,
+        y: this.height * 0.34,
+        radius: 104,
         strength: 160,
         swirlDir: 1,
         phase: 0
       },
       {
         id: this.nextId++,
-        x: this.width * 0.76,
-        y: this.height * 0.68,
-        radius: 118,
+        x: this.width * 0.78,
+        y: this.height * 0.62,
+        radius: 112,
         strength: 175,
         swirlDir: -1,
         phase: Math.PI
@@ -1748,7 +1991,7 @@ var DogfightArena = class {
     this.wave = waveNum;
     const plan = buildWavePlan(waveNum);
     this.waveBanner = plan.banner;
-    this.waveBannerTimer = 2.8;
+    this.waveBannerTimer = 2.4;
     if (plan.isBossWave) {
       this.sound.playBossWarning();
     }
@@ -1759,15 +2002,27 @@ var DogfightArena = class {
     }
   }
   spawnEnemy(kind, hpScale, speedScale, waveTitle) {
-    const pos = pickSafeSpawnPosition(this.width, this.height, this.player, 260);
+    const isOpeningWave = this.wave === 1;
+    const pos = pickSafeSpawnPosition(this.width, this.height, this.player, 320, Math.random, isOpeningWave);
     const angle = Math.atan2(this.player.y - pos.y, this.player.x - pos.x);
     if (kind === "target-drone") {
+      let dx = this.width * 0.2 + Math.random() * (this.width * 0.6);
+      let dy = this.height * 0.18 + Math.random() * (this.height * (isOpeningWave ? 0.26 : 0.56));
+      for (let attempt = 0; attempt < 16; attempt++) {
+        const cx = 110 + Math.random() * Math.max(80, this.width - 220);
+        const cy = 110 + Math.random() * Math.max(80, this.height * (isOpeningWave ? 0.36 : 0.68));
+        if (Math.hypot(cx - this.player.x, cy - this.player.y) >= 320) {
+          dx = cx;
+          dy = cy;
+          break;
+        }
+      }
       this.enemies.push({
         id: this.nextId++,
         kind,
         name: "Origami Supply Crate",
-        x: 100 + Math.random() * (this.width - 200),
-        y: 100 + Math.random() * (this.height - 200),
+        x: dx,
+        y: dy,
         vx: (Math.random() - 0.5) * 40,
         vy: (Math.random() - 0.5) * 40,
         angle: Math.random() * Math.PI * 2,
@@ -1807,7 +2062,7 @@ var DogfightArena = class {
       radius: base.radius,
       speed: base.speed * speedScale,
       turnRate: base.turn,
-      fireTimer: base.fire * (0.6 + Math.random() * 0.8),
+      fireTimer: (isOpeningWave ? 1.5 : 0.6) + base.fire * (0.4 + Math.random() * 0.7),
       aiPhaseTimer: 2.5,
       telegraphTimer: 0,
       telegraphType: "none",
@@ -1857,13 +2112,16 @@ var DogfightArena = class {
     }
     const wx = Math.cos(this.windAngle) * this.windStrength;
     const wy = Math.sin(this.windAngle) * this.windStrength;
+    this.skyOffsetX += (wx * 0.22 - this.player.vx * 0.045) * dt;
+    this.skyOffsetY += (wy * 0.22 - this.player.vy * 0.045) * dt;
     for (const c of this.clouds) {
-      c.x += wx * c.depth * dt * 0.9;
-      c.y += wy * c.depth * dt * 0.9;
-      if (c.x < -c.radius * 2) c.x = this.width + c.radius * 2;
-      if (c.x > this.width + c.radius * 2) c.x = -c.radius * 2;
-      if (c.y < -c.radius * 2) c.y = this.height + c.radius * 2;
-      if (c.y > this.height + c.radius * 2) c.y = -c.radius * 2;
+      c.x += (wx * 0.85 - this.player.vx * 0.08) * c.depth * dt;
+      c.y += (wy * 0.85 - this.player.vy * 0.08) * c.depth * dt;
+      const pad = c.radius * 1.45;
+      if (c.x < -pad) c.x = this.width + pad;
+      if (c.x > this.width + pad) c.x = -pad;
+      if (c.y < -pad) c.y = this.height + pad;
+      if (c.y > this.height + pad) c.y = -pad;
     }
     this.updatePlayer(dt, wx, wy);
     this.updateEnemies(dt, wx, wy);
@@ -1897,6 +2155,7 @@ var DogfightArena = class {
     p.evadeTimer = Math.max(0, p.evadeTimer - dt);
     p.evadeCooldown = Math.max(0, p.evadeCooldown - dt);
     p.invulnTimer = Math.max(0, p.invulnTimer - dt);
+    p.spawnShieldTimer = Math.max(0, p.spawnShieldTimer - dt);
     p.spreadShotTimer = Math.max(0, p.spreadShotTimer - dt);
     p.overchargeTimer = Math.max(0, p.overchargeTimer - dt);
     p.laserActiveTimer = Math.max(0, p.laserActiveTimer - dt);
@@ -2549,34 +2808,106 @@ var DogfightArena = class {
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
     const sky = ctx.createLinearGradient(0, 0, 0, this.height);
-    sky.addColorStop(0, "#0c2342");
-    sky.addColorStop(0.55, "#154273");
-    sky.addColorStop(1, "#1e5b8f");
+    sky.addColorStop(0, "#061529");
+    sky.addColorStop(0.38, "#0c294b");
+    sky.addColorStop(0.76, "#144270");
+    sky.addColorStop(1, "#1d5a8a");
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, this.width, this.height);
-    ctx.strokeStyle = "rgba(125, 211, 252, 0.07)";
+    const horizonGlow = ctx.createRadialGradient(
+      this.width * 0.5,
+      this.height * 0.92,
+      40,
+      this.width * 0.5,
+      this.height * 0.85,
+      Math.max(this.width, this.height) * 0.72
+    );
+    horizonGlow.addColorStop(0, "rgba(56, 189, 248, 0.16)");
+    horizonGlow.addColorStop(0.55, "rgba(14, 165, 233, 0.05)");
+    horizonGlow.addColorStop(1, "rgba(6, 21, 41, 0)");
+    ctx.fillStyle = horizonGlow;
+    ctx.fillRect(0, 0, this.width, this.height);
+    const minorStep = 64;
+    const majorStep = 128;
+    const minorOffX = (this.skyOffsetX % minorStep + minorStep) % minorStep;
+    const minorOffY = (this.skyOffsetY % minorStep + minorStep) % minorStep;
+    const majorOffX = (this.skyOffsetX * 1.45 % majorStep + majorStep) % majorStep;
+    const majorOffY = (this.skyOffsetY * 1.45 % majorStep + majorStep) % majorStep;
+    ctx.strokeStyle = "rgba(125, 211, 252, 0.045)";
     ctx.lineWidth = 1;
-    const gridStep = 64;
     ctx.beginPath();
-    for (let x = 0; x < this.width; x += gridStep) {
+    for (let x = minorOffX; x < this.width; x += minorStep) {
       ctx.moveTo(x, 0);
       ctx.lineTo(x, this.height);
     }
-    for (let y = 0; y < this.height; y += gridStep) {
+    for (let y = minorOffY; y < this.height; y += minorStep) {
       ctx.moveTo(0, y);
       ctx.lineTo(this.width, y);
+    }
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(125, 211, 252, 0.095)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = majorOffX; x < this.width; x += majorStep) {
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, this.height);
+    }
+    for (let y = majorOffY; y < this.height; y += majorStep) {
+      ctx.moveTo(0, y);
+      ctx.lineTo(this.width, y);
+    }
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(186, 230, 253, 0.16)";
+    ctx.beginPath();
+    for (let x = majorOffX; x < this.width; x += majorStep) {
+      for (let y = majorOffY; y < this.height; y += majorStep) {
+        ctx.moveTo(x - 4, y);
+        ctx.lineTo(x + 4, y);
+        ctx.moveTo(x, y - 4);
+        ctx.lineTo(x, y + 4);
+      }
     }
     ctx.stroke();
     if (this.screenShake > 0.2) {
       ctx.translate((Math.random() - 0.5) * this.screenShake, (Math.random() - 0.5) * this.screenShake);
     }
     for (const c of this.clouds) {
-      ctx.fillStyle = `rgba(224, 242, 254, ${c.alpha.toFixed(3)})`;
-      for (const puff of c.puffs) {
+      ctx.save();
+      ctx.translate(c.x, c.y);
+      ctx.rotate(c.rotation);
+      ctx.save();
+      ctx.translate(7 * c.depth + 3, 10 * c.depth + 5);
+      ctx.fillStyle = `rgba(3, 10, 22, ${(c.alpha * 0.42).toFixed(3)})`;
+      for (const facet of c.facets) {
         ctx.beginPath();
-        ctx.arc(c.x + puff.dx, c.y + puff.dy, puff.r, 0, Math.PI * 2);
+        facet.points.forEach(([px, py], idx) => {
+          if (idx === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        });
+        ctx.closePath();
         ctx.fill();
       }
+      ctx.restore();
+      for (const facet of c.facets) {
+        ctx.beginPath();
+        facet.points.forEach(([px, py], idx) => {
+          if (idx === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        });
+        ctx.closePath();
+        if (facet.shade === "light") {
+          ctx.fillStyle = `rgba(224, 242, 254, ${(c.alpha * 0.92).toFixed(3)})`;
+        } else if (facet.shade === "mid") {
+          ctx.fillStyle = `rgba(186, 230, 253, ${(c.alpha * 0.72).toFixed(3)})`;
+        } else {
+          ctx.fillStyle = `rgba(125, 211, 252, ${(c.alpha * 0.46).toFixed(3)})`;
+        }
+        ctx.fill();
+        ctx.strokeStyle = `rgba(224, 242, 254, ${(c.alpha * 0.55).toFixed(3)})`;
+        ctx.lineWidth = 0.9;
+        ctx.stroke();
+      }
+      ctx.restore();
     }
     for (const t of this.thermals) {
       ctx.save();
@@ -2589,31 +2920,59 @@ var DogfightArena = class {
       ctx.beginPath();
       ctx.arc(0, 0, t.radius, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = "rgba(125, 211, 252, 0.36)";
+      ctx.strokeStyle = "rgba(125, 211, 252, 0.22)";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      for (let v = 0; v < 8; v++) {
+        const va = t.phase * 0.35 + v * Math.PI * 2 / 8;
+        const vx = Math.cos(va) * t.radius * 0.94;
+        const vy = Math.sin(va) * t.radius * 0.94;
+        if (v === 0) ctx.moveTo(vx, vy);
+        else ctx.lineTo(vx, vy);
+      }
+      ctx.closePath();
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.strokeStyle = "rgba(125, 211, 252, 0.42)";
       ctx.lineWidth = 1.6;
       for (let arc = 0; arc < 3; arc++) {
         const a0 = t.phase + arc * Math.PI * 2 / 3;
         ctx.beginPath();
-        ctx.arc(0, 0, t.radius * (0.42 + arc * 0.2), a0, a0 + 1.15);
+        ctx.arc(0, 0, t.radius * (0.4 + arc * 0.2), a0, a0 + 1.15);
         ctx.stroke();
       }
-      ctx.fillStyle = "rgba(186, 230, 253, 0.5)";
+      ctx.fillStyle = "rgba(186, 230, 253, 0.62)";
       ctx.font = "700 10px ui-monospace, monospace";
       ctx.textAlign = "center";
       ctx.fillText("\u25B2 UPDRAFT", 0, 4);
       ctx.restore();
     }
     ctx.save();
-    ctx.strokeStyle = "rgba(224, 242, 254, 0.14)";
-    ctx.lineWidth = 1.2;
     const wCos = Math.cos(this.windAngle);
     const wSin = Math.sin(this.windAngle);
-    for (let i = 0; i < 9; i++) {
-      const sx = ((i * 193 + this.elapsed * this.windStrength * 2.2 * wCos) % (this.width + 120) + (this.width + 120)) % (this.width + 120) - 60;
-      const sy = ((i * 127 + this.elapsed * this.windStrength * 2.2 * wSin) % (this.height + 120) + (this.height + 120)) % (this.height + 120) - 60;
+    const perpX = -wSin;
+    const perpY = wCos;
+    for (let i = 0; i < 14; i++) {
+      const layerSpeed = 1.6 + i % 3 * 0.85;
+      const len = 46 + i % 4 * 20;
+      const sx = ((i * 211 + this.elapsed * this.windStrength * layerSpeed * wCos) % (this.width + 160) + (this.width + 160)) % (this.width + 160) - 80;
+      const sy = ((i * 139 + this.elapsed * this.windStrength * layerSpeed * wSin) % (this.height + 160) + (this.height + 160)) % (this.height + 160) - 80;
+      const ex = sx + wCos * len;
+      const ey = sy + wSin * len;
+      const waveAmp = Math.sin(this.elapsed * 2.4 + i * 1.3) * 5;
+      const cx = (sx + ex) * 0.5 + perpX * waveAmp;
+      const cy = (sy + ey) * 0.5 + perpY * waveAmp;
+      const rGrad = ctx.createLinearGradient(sx, sy, ex, ey);
+      const alpha = 0.08 + i % 3 * 0.05;
+      rGrad.addColorStop(0, "rgba(224, 242, 254, 0)");
+      rGrad.addColorStop(0.45, `rgba(186, 230, 253, ${alpha.toFixed(3)})`);
+      rGrad.addColorStop(1, "rgba(224, 242, 254, 0)");
+      ctx.strokeStyle = rGrad;
+      ctx.lineWidth = i % 3 === 2 ? 1.8 : 1.15;
       ctx.beginPath();
       ctx.moveTo(sx, sy);
-      ctx.lineTo(sx + wCos * 34, sy + wSin * 34);
+      ctx.quadraticCurveTo(cx, cy, ex, ey);
       ctx.stroke();
     }
     ctx.restore();
@@ -2756,10 +3115,47 @@ var DogfightArena = class {
     }
     if (!this.gameOver) {
       const p = this.player;
-      const blinkHide = p.invulnTimer > 0 && p.evadeTimer <= 0 && Math.floor(this.elapsed * 20) % 2 === 0;
+      const hasSpawnShield = p.spawnShieldTimer > 0;
+      const blinkHide = !hasSpawnShield && p.invulnTimer > 0 && p.evadeTimer <= 0 && Math.floor(this.elapsed * 20) % 2 === 0;
       if (!blinkHide) {
         ctx.save();
         ctx.translate(p.x, p.y);
+        if (hasSpawnShield) {
+          const shieldFade = Math.min(1, p.spawnShieldTimer / 0.55);
+          const pulse = 0.78 + Math.sin(this.elapsed * 14) * 0.22;
+          const shieldR = 38 + Math.sin(this.elapsed * 8) * 2.2;
+          const aura = ctx.createRadialGradient(0, 0, 12, 0, 0, shieldR + 8);
+          aura.addColorStop(0, `rgba(56, 189, 248, ${(0.04 * shieldFade).toFixed(3)})`);
+          aura.addColorStop(0.7, `rgba(56, 189, 248, ${(0.22 * shieldFade * pulse).toFixed(3)})`);
+          aura.addColorStop(1, "rgba(56, 189, 248, 0)");
+          ctx.fillStyle = aura;
+          ctx.beginPath();
+          ctx.arc(0, 0, shieldR + 8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.save();
+          ctx.rotate(this.elapsed * 1.4);
+          ctx.strokeStyle = `rgba(125, 211, 252, ${(0.88 * shieldFade * pulse).toFixed(3)})`;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          for (let v = 0; v < 6; v++) {
+            const a = v * Math.PI * 2 / 6;
+            const vx = Math.cos(a) * shieldR;
+            const vy = Math.sin(a) * shieldR;
+            if (v === 0) ctx.moveTo(vx, vy);
+            else ctx.lineTo(vx, vy);
+          }
+          ctx.closePath();
+          ctx.stroke();
+          ctx.rotate(-this.elapsed * 3.1);
+          ctx.strokeStyle = `rgba(224, 242, 254, ${(0.72 * shieldFade).toFixed(3)})`;
+          ctx.lineWidth = 1.25;
+          ctx.setLineDash([6, 6]);
+          ctx.beginPath();
+          ctx.arc(0, 0, shieldR - 6, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        }
         if (p.evadeTimer > 0) {
           ctx.strokeStyle = "rgba(56, 189, 248, 0.85)";
           ctx.lineWidth = 2.4;
@@ -2904,6 +3300,7 @@ var DogfightArena = class {
         phase: bossEntity.bossPhase
       } : null,
       waveBanner: this.waveBannerTimer > 0 ? this.waveBanner : "",
+      waveBannerAlpha: this.waveBannerTimer > 0 ? Math.min(1, this.waveBannerTimer / 0.6) : 0,
       paused: this.paused,
       gameOver: this.gameOver
     });
@@ -3154,14 +3551,7 @@ var HangarController = class {
       this.syncInputsAndRender();
     });
     document.getElementById("btn-save-blueprint")?.addEventListener("click", () => {
-      this.sound.playPickup();
-      if (this.blueprint.id.startsWith("preset-")) {
-        this.blueprint.id = `bp-${Date.now().toString(36)}`;
-      }
-      saveBlueprintToHangar(this.blueprint);
-      saveActiveBlueprint(this.blueprint);
-      this.showToast(`Saved "${this.blueprint.name}" to Hangar`);
-      if (this.activeTab === "hangar") this.renderPartPanel();
+      this.saveCurrentBlueprint();
     });
     document.getElementById("btn-export-code")?.addEventListener("click", () => {
       const code = encodeBlueprintCode(this.blueprint);
@@ -3305,26 +3695,46 @@ var HangarController = class {
       `;
     } else {
       const saved = loadSavedBlueprints();
+      const activeStats = computeAerodynamics(this.blueprint);
       panel.innerHTML = `
         <div class="part-section">
           <div class="section-head"><span>Featured Presets</span><span class="section-hint">Flight-Tested Prototypes</span></div>
-          <div class="preset-grid">
+          <div class="part-grid preset-grid">
             ${PRESET_BLUEPRINTS.map((p) => {
         const st = computeAerodynamics(p);
+        const isCurrent = this.blueprint.id === p.id;
         return `
-              <button type="button" class="part-card" data-load-preset="${p.id}">
+              <button type="button" class="part-card preset-card ${isCurrent ? "selected" : ""}" data-load-preset="${p.id}">
                 <div class="part-top-row">
-                  <span class="part-title">${escapeHtml(p.name)}</span>
+                  <span class="stock-swatch-row">
+                    <span class="swatch" style="background:${p.primaryColor};border-color:${p.accentColor}"></span>
+                    <span class="part-title">${escapeHtml(p.name)}</span>
+                  </span>
                   <span class="mini-grade grade-${st.grade.toLowerCase()}">${st.grade}</span>
                 </div>
                 <div class="part-tag">${escapeHtml(st.flightProfile)}</div>
+                <div class="preset-stat-strip">
+                  <span>SPD <strong>${st.speed}</strong></span>
+                  <span>AGL <strong>${st.agility}</strong></span>
+                  <span>ARM <strong>${st.armor}</strong></span>
+                  <span>PWR <strong>${st.firepower}</strong></span>
+                </div>
               </button>`;
       }).join("")}
           </div>
         </div>
         <div class="part-section">
           <div class="section-head"><span>Saved Hangar Blueprints (${saved.length})</span><span class="section-hint">Stored Locally</span></div>
-          ${saved.length === 0 ? `<div class="empty-note">Click <strong>Save Blueprint</strong> above to store your custom plane folds here.</div>` : `<div class="saved-list">
+          ${saved.length === 0 ? `<div class="empty-hangar-callout">
+                  <div class="callout-lead">
+                    <span class="swatch callout-swatch" style="background:${this.blueprint.primaryColor};border-color:${this.blueprint.accentColor}"></span>
+                    <div class="callout-copy">
+                      <strong>Save "${escapeHtml(this.blueprint.name)}" to your Hangar</strong>
+                      <span>${escapeHtml(activeStats.flightProfile)} \xB7 Class ${activeStats.grade} (${activeStats.overall}) \u2014 store custom folds locally or share them with AF1 codes.</span>
+                    </div>
+                  </div>
+                  <button type="button" class="mini-btn accent-mini callout-save-btn" data-save-current-inline>\u{1F4BE} Save Current Design</button>
+                </div>` : `<div class="saved-list">
                   ${saved.map((bp) => {
         const st = computeAerodynamics(bp);
         return `
@@ -3402,24 +3812,46 @@ var HangarController = class {
       });
     });
     panel.querySelectorAll("[data-pick-stock]").forEach((btn) => {
+      const stockId = btn.dataset.pickStock;
+      const stock = PAPER_STOCKS[stockId];
+      if (!stock) return;
       btn.addEventListener("click", () => {
-        const stockId = btn.dataset.pickStock;
-        const stock = PAPER_STOCKS[stockId];
-        if (!stock) return;
         this.blueprint.paperStock = stockId;
         this.blueprint.primaryColor = stock.defaultPrimary;
         this.blueprint.accentColor = stock.defaultAccent;
+        this.previewBlueprintOverride = null;
         this.sound.playFoldClick();
         saveActiveBlueprint(this.blueprint);
         this.renderPartPanel();
+        this.renderStats();
+      });
+      btn.addEventListener("mouseenter", () => {
+        this.previewBlueprintOverride = {
+          ...this.blueprint,
+          paperStock: stockId,
+          primaryColor: stock.defaultPrimary,
+          accentColor: stock.defaultAccent
+        };
+      });
+      btn.addEventListener("mouseleave", () => {
+        this.previewBlueprintOverride = null;
       });
     });
     panel.querySelectorAll("[data-pick-decal]").forEach((btn) => {
+      const decalId = btn.dataset.pickDecal;
       btn.addEventListener("click", () => {
-        this.blueprint.decal = btn.dataset.pickDecal;
+        this.blueprint.decal = decalId;
+        this.previewBlueprintOverride = null;
         this.sound.playFoldClick();
         saveActiveBlueprint(this.blueprint);
         this.renderPartPanel();
+        this.renderStats();
+      });
+      btn.addEventListener("mouseenter", () => {
+        this.previewBlueprintOverride = { ...this.blueprint, decal: decalId };
+      });
+      btn.addEventListener("mouseleave", () => {
+        this.previewBlueprintOverride = null;
       });
     });
     const primaryInput = panel.querySelector("#color-primary");
@@ -3459,6 +3891,19 @@ var HangarController = class {
         this.renderPartPanel();
       });
     });
+    panel.querySelector("[data-save-current-inline]")?.addEventListener("click", () => {
+      this.saveCurrentBlueprint();
+    });
+  }
+  saveCurrentBlueprint() {
+    this.sound.playPickup();
+    if (this.blueprint.id.startsWith("preset-")) {
+      this.blueprint.id = `bp-${Date.now().toString(36)}`;
+    }
+    saveBlueprintToHangar(this.blueprint);
+    saveActiveBlueprint(this.blueprint);
+    this.showToast(`Saved "${this.blueprint.name}" to Hangar`);
+    if (this.activeTab === "hangar") this.renderPartPanel();
   }
   renderStats() {
     const stats = computeAerodynamics(this.blueprint);
@@ -3500,10 +3945,10 @@ var HangarController = class {
     const physEl = document.getElementById("physics-readout");
     if (physEl) {
       physEl.innerHTML = `
-        <span><strong>${Math.round(stats.maxSpeed)}</strong> kt</span>
-        <span><strong>${stats.maxHp}</strong> HP</span>
-        <span><strong>${stats.turnRate.toFixed(1)}</strong> rad/s</span>
-        <span><strong>${Math.round(stats.stallResistance * 100)}%</strong> lift</span>
+        <span class="stat-pill"><strong>${Math.round(stats.maxSpeed)}</strong><em>kt</em></span>
+        <span class="stat-pill"><strong>${stats.maxHp}</strong><em>HP</em></span>
+        <span class="stat-pill"><strong>${stats.turnRate.toFixed(1)}</strong><em>rad/s</em></span>
+        <span class="stat-pill"><strong>${Math.round(stats.stallResistance * 100)}%</strong><em>lift</em></span>
       `;
     }
     const radarSvg = document.getElementById("stat-radar-svg");
@@ -3817,10 +4262,12 @@ function updateArenaHud(hud) {
   }
   const bannerEl = document.getElementById("hud-wave-banner");
   if (bannerEl) {
-    if (hud.waveBanner) {
+    if (hud.waveBanner && hud.waveBannerAlpha > 0.01) {
       bannerEl.textContent = hud.waveBanner;
+      bannerEl.style.opacity = hud.waveBannerAlpha.toFixed(3);
       bannerEl.classList.remove("hidden");
     } else {
+      bannerEl.style.opacity = "0";
       bannerEl.classList.add("hidden");
     }
   }

@@ -45,7 +45,8 @@ describe('Aerodynamics stat math & physical trade-offs', () => {
     expect(cap.boostCooldown).toBeLessThan(jet.boostCooldown);
   });
 
-  it('computes valid bounded stats, grades, and flight profiles for every preset blueprint', () => {
+  it('computes valid bounded stats, grades, and distinct flight profiles for every preset blueprint', () => {
+    const profiles = new Set<string>();
     for (const bp of PRESET_BLUEPRINTS) {
       const stats = computeAerodynamics(bp);
       expect(stats.speed).toBeGreaterThanOrEqual(20);
@@ -56,7 +57,18 @@ describe('Aerodynamics stat math & physical trade-offs', () => {
       expect(stats.boost).toBeGreaterThanOrEqual(20);
       expect(['S', 'A', 'B', 'C']).toContain(stats.grade);
       expect(stats.flightProfile.length).toBeGreaterThan(4);
+      profiles.add(stats.flightProfile);
     }
+    expect(profiles.size).toBe(PRESET_BLUEPRINTS.length);
+  });
+
+  it('supports Variable-Sweep Tomcat wing with balanced high speed and agility', () => {
+    const base = createDefaultBlueprint();
+    const tomcat = computeAerodynamics({ ...base, wing: 'tomcat-sweep', paperStock: 'holo-violet', decal: 'roundel-emblem' });
+    const glider = computeAerodynamics({ ...base, wing: 'wide-glider' });
+
+    expect(tomcat.maxSpeed).toBeGreaterThan(glider.maxSpeed);
+    expect(tomcat.turnRate).toBeGreaterThan(3.5);
   });
 
   it('scales weapon damage slightly with airframe firepower hardpoints', () => {

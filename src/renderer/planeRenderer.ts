@@ -173,6 +173,45 @@ function getWingPoints(bp: PlaneBlueprint): WingGeometryPoints {
         wingMountY: 18
       };
 
+    case 'tomcat-sweep':
+      return {
+        noseX,
+        leftWing: [
+          [noseX, 0],
+          [12, -8],
+          [4, -14],
+          [-14, -31],
+          [-22, -28],
+          [-15, -13],
+          [-25, -11],
+          [-28, -5]
+        ],
+        rightWing: [
+          [noseX, 0],
+          [12, 8],
+          [4, 14],
+          [-14, 31],
+          [-22, 28],
+          [-15, 13],
+          [-25, 11],
+          [-28, 5]
+        ],
+        innerLeft: [
+          [noseX, 0],
+          [4, -8],
+          [-22, -7],
+          [-27, 0]
+        ],
+        innerRight: [
+          [noseX, 0],
+          [4, 8],
+          [-22, 7],
+          [-27, 0]
+        ],
+        wingMountX: -4,
+        wingMountY: 15
+      };
+
     case 'classic-dart':
     default:
       return {
@@ -283,6 +322,23 @@ function drawPaperStockOverlay(
     grad.addColorStop(1, 'rgba(146, 64, 14, 0.22)');
     ctx.fillStyle = grad;
     ctx.fillRect(-38, -40, 80, 80);
+  } else if (stock.pattern === 'holo') {
+    const grad = ctx.createLinearGradient(-30, -32, 34, 32);
+    grad.addColorStop(0, 'rgba(56, 189, 248, 0.36)');
+    grad.addColorStop(0.35, 'rgba(232, 121, 249, 0.26)');
+    grad.addColorStop(0.68, 'rgba(255, 255, 255, 0.24)');
+    grad.addColorStop(1, 'rgba(56, 189, 248, 0.28)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(-38, -40, 80, 80);
+
+    ctx.strokeStyle = 'rgba(224, 242, 254, 0.16)';
+    ctx.lineWidth = 1;
+    for (let i = -44; i <= 54; i += 8) {
+      ctx.beginPath();
+      ctx.moveTo(i, -40);
+      ctx.lineTo(i - 18, 40);
+      ctx.stroke();
+    }
   }
   ctx.restore();
 }
@@ -481,6 +537,30 @@ export function renderPaperPlane(
         ctx.arc(geom.noseX - 12, side * 7.5 * ys, 1.8, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#ffffff';
+      }
+    } else if (bp.decal === 'roundel-emblem') {
+      for (const side of [-1, 1] as const) {
+        const ys = side < 0 ? yScaleLeft : yScaleRight;
+        const rx = -10;
+        const ry = side * 14.5 * ys;
+        ctx.save();
+        ctx.translate(rx, ry);
+        ctx.scale(1, ys);
+        ctx.fillStyle = bp.accentColor;
+        ctx.beginPath();
+        ctx.arc(0, 0, 5.4, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#f8fafc';
+        ctx.beginPath();
+        ctx.arc(0, 0, 3.4, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = bp.accentColor;
+        ctx.beginPath();
+        ctx.arc(0, 0, 1.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       }
     }
     ctx.restore();

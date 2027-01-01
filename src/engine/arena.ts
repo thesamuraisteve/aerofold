@@ -129,6 +129,8 @@ export class DogfightArena {
   private windStrength = 28;
   private windTimer = 8;
   private inThermal = false;
+  private skyOffsetX = 0;
+  private skyOffsetY = 0;
 
   private screenShake = 0;
   private elapsed = 0;
@@ -189,7 +191,7 @@ export class DogfightArena {
 
     this.player = {
       x: this.width * 0.5,
-      y: this.height * 0.62,
+      y: this.height * 0.72,
       vx: 0,
       vy: -this.stats.cruiseSpeed,
       angle: -Math.PI / 2,
@@ -204,13 +206,16 @@ export class DogfightArena {
       fireTimer: 0,
       evadeTimer: 0,
       evadeCooldown: 0,
-      invulnTimer: 1.0,
+      invulnTimer: 2.5,
+      spawnShieldTimer: 2.5,
       spreadShotTimer: 0,
       overchargeTimer: 0,
       laserActiveTimer: 0,
       laserAngle: -Math.PI / 2,
       trail: []
     };
+    this.skyOffsetX = 0;
+    this.skyOffsetY = 0;
 
     this.initEnvironment();
     this.spawnWave(1);
@@ -325,41 +330,171 @@ export class DogfightArena {
     if (e.button === 2) this.mouseRightDown = false;
   };
 
+  private createOrigamiCloudFacets(radius: number, variant: number): CloudLayer['facets'] {
+    const r = radius;
+    if (variant % 3 === 0) {
+      // Swept origami cumulus ridge (5 interlocking polygonal facets)
+      return [
+        {
+          points: [
+            [-r * 1.15, r * 0.12],
+            [-r * 0.45, -r * 0.46],
+            [r * 0.05, -r * 0.14],
+            [-r * 0.36, r * 0.28]
+          ],
+          shade: 'light'
+        },
+        {
+          points: [
+            [-r * 0.45, -r * 0.46],
+            [r * 0.36, -r * 0.56],
+            [r * 0.58, -r * 0.04],
+            [r * 0.05, -r * 0.14]
+          ],
+          shade: 'light'
+        },
+        {
+          points: [
+            [r * 0.36, -r * 0.56],
+            [r * 1.18, r * 0.06],
+            [r * 0.58, -r * 0.04]
+          ],
+          shade: 'mid'
+        },
+        {
+          points: [
+            [-r * 0.36, r * 0.28],
+            [r * 0.05, -r * 0.14],
+            [r * 0.58, -r * 0.04],
+            [r * 0.42, r * 0.36]
+          ],
+          shade: 'mid'
+        },
+        {
+          points: [
+            [-r * 1.15, r * 0.12],
+            [-r * 0.36, r * 0.28],
+            [r * 0.42, r * 0.36],
+            [r * 1.18, r * 0.06],
+            [r * 0.68, r * 0.42],
+            [-r * 0.72, r * 0.4]
+          ],
+          shade: 'shadow'
+        }
+      ];
+    }
+
+    if (variant % 3 === 1) {
+      // Twin-peak folded paper cloud
+      return [
+        {
+          points: [
+            [-r * 1.05, r * 0.2],
+            [-r * 0.52, -r * 0.36],
+            [-r * 0.08, r * 0.05]
+          ],
+          shade: 'light'
+        },
+        {
+          points: [
+            [-r * 0.52, -r * 0.36],
+            [r * 0.18, -r * 0.5],
+            [r * 0.32, r * 0.08],
+            [-r * 0.08, r * 0.05]
+          ],
+          shade: 'light'
+        },
+        {
+          points: [
+            [r * 0.18, -r * 0.5],
+            [r * 1.05, r * 0.14],
+            [r * 0.32, r * 0.08]
+          ],
+          shade: 'mid'
+        },
+        {
+          points: [
+            [-r * 1.05, r * 0.2],
+            [-r * 0.08, r * 0.05],
+            [r * 0.32, r * 0.08],
+            [r * 1.05, r * 0.14],
+            [r * 0.52, r * 0.38],
+            [-r * 0.58, r * 0.36]
+          ],
+          shade: 'shadow'
+        }
+      ];
+    }
+
+    // Sleek diamond cirrus origami kite cloud
+    return [
+      {
+        points: [
+          [-r * 1.1, 0],
+          [-r * 0.15, -r * 0.38],
+          [r * 0.12, -r * 0.02]
+        ],
+        shade: 'light'
+      },
+      {
+        points: [
+          [-r * 0.15, -r * 0.38],
+          [r * 1.1, -r * 0.04],
+          [r * 0.12, -r * 0.02]
+        ],
+        shade: 'mid'
+      },
+      {
+        points: [
+          [-r * 1.1, 0],
+          [r * 0.12, -r * 0.02],
+          [-r * 0.08, r * 0.3]
+        ],
+        shade: 'mid'
+      },
+      {
+        points: [
+          [r * 0.12, -r * 0.02],
+          [r * 1.1, -r * 0.04],
+          [-r * 0.08, r * 0.3]
+        ],
+        shade: 'shadow'
+      }
+    ];
+  }
+
   private initEnvironment(): void {
     this.clouds = [];
-    for (let i = 0; i < 14; i++) {
-      const depth = 0.16 + Math.random() * 0.4;
-      const radius = 44 + Math.random() * 68;
-      const puffs = Array.from({ length: 4 }, (_, idx) => ({
-        dx: (idx - 1.5) * radius * 0.45,
-        dy: (Math.random() - 0.5) * radius * 0.35,
-        r: radius * (0.55 + Math.random() * 0.35)
-      }));
+    for (let i = 0; i < 12; i++) {
+      const depth = 0.18 + (i % 4) * 0.1 + Math.random() * 0.08;
+      const radius = 48 + depth * 95 + Math.random() * 24;
       this.clouds.push({
         x: Math.random() * this.width,
         y: Math.random() * this.height,
         radius,
         depth,
-        alpha: 0.1 + depth * 0.22,
-        puffs
+        alpha: 0.12 + depth * 0.24,
+        rotation: (Math.random() - 0.5) * 0.18,
+        facets: this.createOrigamiCloudFacets(radius, i)
       });
     }
+    this.clouds.sort((a, b) => a.depth - b.depth);
 
     this.thermals = [
       {
         id: this.nextId++,
-        x: this.width * 0.24,
-        y: this.height * 0.32,
-        radius: 108,
+        x: this.width * 0.22,
+        y: this.height * 0.34,
+        radius: 104,
         strength: 160,
         swirlDir: 1,
         phase: 0
       },
       {
         id: this.nextId++,
-        x: this.width * 0.76,
-        y: this.height * 0.68,
-        radius: 118,
+        x: this.width * 0.78,
+        y: this.height * 0.62,
+        radius: 112,
         strength: 175,
         swirlDir: -1,
         phase: Math.PI
@@ -371,7 +506,7 @@ export class DogfightArena {
     this.wave = waveNum;
     const plan = buildWavePlan(waveNum);
     this.waveBanner = plan.banner;
-    this.waveBannerTimer = 2.8;
+    this.waveBannerTimer = 2.4;
 
     if (plan.isBossWave) {
       this.sound.playBossWarning();
@@ -385,16 +520,29 @@ export class DogfightArena {
   }
 
   private spawnEnemy(kind: EnemyKind, hpScale: number, speedScale: number, waveTitle: string): void {
-    const pos = pickSafeSpawnPosition(this.width, this.height, this.player, 260);
+    const isOpeningWave = this.wave === 1;
+    const pos = pickSafeSpawnPosition(this.width, this.height, this.player, 320, Math.random, isOpeningWave);
     const angle = Math.atan2(this.player.y - pos.y, this.player.x - pos.x);
 
     if (kind === 'target-drone') {
+      // Keep supply crates well away from player on spawn (>= 320px) and in upper zone on Wave 1
+      let dx = this.width * 0.2 + Math.random() * (this.width * 0.6);
+      let dy = this.height * 0.18 + Math.random() * (this.height * (isOpeningWave ? 0.26 : 0.56));
+      for (let attempt = 0; attempt < 16; attempt++) {
+        const cx = 110 + Math.random() * Math.max(80, this.width - 220);
+        const cy = 110 + Math.random() * Math.max(80, this.height * (isOpeningWave ? 0.36 : 0.68));
+        if (Math.hypot(cx - this.player.x, cy - this.player.y) >= 320) {
+          dx = cx;
+          dy = cy;
+          break;
+        }
+      }
       this.enemies.push({
         id: this.nextId++,
         kind,
         name: 'Origami Supply Crate',
-        x: 100 + Math.random() * (this.width - 200),
-        y: 100 + Math.random() * (this.height - 200),
+        x: dx,
+        y: dy,
         vx: (Math.random() - 0.5) * 40,
         vy: (Math.random() - 0.5) * 40,
         angle: Math.random() * Math.PI * 2,
@@ -444,7 +592,7 @@ export class DogfightArena {
       radius: base.radius,
       speed: base.speed * speedScale,
       turnRate: base.turn,
-      fireTimer: base.fire * (0.6 + Math.random() * 0.8),
+      fireTimer: (isOpeningWave ? 1.5 : 0.6) + base.fire * (0.4 + Math.random() * 0.7),
       aiPhaseTimer: 2.5,
       telegraphTimer: 0,
       telegraphType: 'none',
@@ -520,16 +668,19 @@ export class DogfightArena {
       if (t.y > this.height + t.radius) t.y = -t.radius;
     }
 
-    // Drift parallax clouds with wind
+    // Drift parallax blueprint sky & origami clouds with wind + subtle flight parallax
     const wx = Math.cos(this.windAngle) * this.windStrength;
     const wy = Math.sin(this.windAngle) * this.windStrength;
+    this.skyOffsetX += (wx * 0.22 - this.player.vx * 0.045) * dt;
+    this.skyOffsetY += (wy * 0.22 - this.player.vy * 0.045) * dt;
     for (const c of this.clouds) {
-      c.x += wx * c.depth * dt * 0.9;
-      c.y += wy * c.depth * dt * 0.9;
-      if (c.x < -c.radius * 2) c.x = this.width + c.radius * 2;
-      if (c.x > this.width + c.radius * 2) c.x = -c.radius * 2;
-      if (c.y < -c.radius * 2) c.y = this.height + c.radius * 2;
-      if (c.y > this.height + c.radius * 2) c.y = -c.radius * 2;
+      c.x += (wx * 0.85 - this.player.vx * 0.08) * c.depth * dt;
+      c.y += (wy * 0.85 - this.player.vy * 0.08) * c.depth * dt;
+      const pad = c.radius * 1.45;
+      if (c.x < -pad) c.x = this.width + pad;
+      if (c.x > this.width + pad) c.x = -pad;
+      if (c.y < -pad) c.y = this.height + pad;
+      if (c.y > this.height + pad) c.y = -pad;
     }
 
     this.updatePlayer(dt, wx, wy);
@@ -569,6 +720,7 @@ export class DogfightArena {
     p.evadeTimer = Math.max(0, p.evadeTimer - dt);
     p.evadeCooldown = Math.max(0, p.evadeCooldown - dt);
     p.invulnTimer = Math.max(0, p.invulnTimer - dt);
+    p.spawnShieldTimer = Math.max(0, p.spawnShieldTimer - dt);
     p.spreadShotTimer = Math.max(0, p.spreadShotTimer - dt);
     p.overchargeTimer = Math.max(0, p.overchargeTimer - dt);
     p.laserActiveTimer = Math.max(0, p.laserActiveTimer - dt);
@@ -1314,26 +1466,74 @@ export class DogfightArena {
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
 
-    // Sky gradient backdrop
+    // Atmospheric sky depth gradient (deep blueprint zenith to luminous horizon haze)
     const sky = ctx.createLinearGradient(0, 0, 0, this.height);
-    sky.addColorStop(0, '#0c2342');
-    sky.addColorStop(0.55, '#154273');
-    sky.addColorStop(1, '#1e5b8f');
+    sky.addColorStop(0, '#061529');
+    sky.addColorStop(0.38, '#0c294b');
+    sky.addColorStop(0.76, '#144270');
+    sky.addColorStop(1, '#1d5a8a');
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, this.width, this.height);
 
-    // Subtle aerial blueprint grid overlay
-    ctx.strokeStyle = 'rgba(125, 211, 252, 0.07)';
+    // Subtle upper atmospheric glow for spatial depth
+    const horizonGlow = ctx.createRadialGradient(
+      this.width * 0.5,
+      this.height * 0.92,
+      40,
+      this.width * 0.5,
+      this.height * 0.85,
+      Math.max(this.width, this.height) * 0.72
+    );
+    horizonGlow.addColorStop(0, 'rgba(56, 189, 248, 0.16)');
+    horizonGlow.addColorStop(0.55, 'rgba(14, 165, 233, 0.05)');
+    horizonGlow.addColorStop(1, 'rgba(6, 21, 41, 0)');
+    ctx.fillStyle = horizonGlow;
+    ctx.fillRect(0, 0, this.width, this.height);
+
+    // Parallax blueprint sky grid (minor + major drafting lines + intersection ticks)
+    const minorStep = 64;
+    const majorStep = 128;
+    const minorOffX = ((this.skyOffsetX % minorStep) + minorStep) % minorStep;
+    const minorOffY = ((this.skyOffsetY % minorStep) + minorStep) % minorStep;
+    const majorOffX = (((this.skyOffsetX * 1.45) % majorStep) + majorStep) % majorStep;
+    const majorOffY = (((this.skyOffsetY * 1.45) % majorStep) + majorStep) % majorStep;
+
+    ctx.strokeStyle = 'rgba(125, 211, 252, 0.045)';
     ctx.lineWidth = 1;
-    const gridStep = 64;
     ctx.beginPath();
-    for (let x = 0; x < this.width; x += gridStep) {
+    for (let x = minorOffX; x < this.width; x += minorStep) {
       ctx.moveTo(x, 0);
       ctx.lineTo(x, this.height);
     }
-    for (let y = 0; y < this.height; y += gridStep) {
+    for (let y = minorOffY; y < this.height; y += minorStep) {
       ctx.moveTo(0, y);
       ctx.lineTo(this.width, y);
+    }
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(125, 211, 252, 0.095)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = majorOffX; x < this.width; x += majorStep) {
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, this.height);
+    }
+    for (let y = majorOffY; y < this.height; y += majorStep) {
+      ctx.moveTo(0, y);
+      ctx.lineTo(this.width, y);
+    }
+    ctx.stroke();
+
+    // Subtle blueprint crosshair ticks at major grid intersections
+    ctx.strokeStyle = 'rgba(186, 230, 253, 0.16)';
+    ctx.beginPath();
+    for (let x = majorOffX; x < this.width; x += majorStep) {
+      for (let y = majorOffY; y < this.height; y += majorStep) {
+        ctx.moveTo(x - 4, y);
+        ctx.lineTo(x + 4, y);
+        ctx.moveTo(x, y - 4);
+        ctx.lineTo(x, y + 4);
+      }
     }
     ctx.stroke();
 
@@ -1342,17 +1542,51 @@ export class DogfightArena {
       ctx.translate((Math.random() - 0.5) * this.screenShake, (Math.random() - 0.5) * this.screenShake);
     }
 
-    // Parallax clouds
+    // Faceted geometric origami paper clouds (multi-depth parallax)
     for (const c of this.clouds) {
-      ctx.fillStyle = `rgba(224, 242, 254, ${c.alpha.toFixed(3)})`;
-      for (const puff of c.puffs) {
+      ctx.save();
+      ctx.translate(c.x, c.y);
+      ctx.rotate(c.rotation);
+
+      // Soft offset paper shadow for 2.5D folded altitude
+      ctx.save();
+      ctx.translate(7 * c.depth + 3, 10 * c.depth + 5);
+      ctx.fillStyle = `rgba(3, 10, 22, ${(c.alpha * 0.42).toFixed(3)})`;
+      for (const facet of c.facets) {
         ctx.beginPath();
-        ctx.arc(c.x + puff.dx, c.y + puff.dy, puff.r, 0, Math.PI * 2);
+        facet.points.forEach(([px, py], idx) => {
+          if (idx === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        });
+        ctx.closePath();
         ctx.fill();
       }
+      ctx.restore();
+
+      // Faceted origami cloud faces with directional shading & fold creases
+      for (const facet of c.facets) {
+        ctx.beginPath();
+        facet.points.forEach(([px, py], idx) => {
+          if (idx === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        });
+        ctx.closePath();
+        if (facet.shade === 'light') {
+          ctx.fillStyle = `rgba(224, 242, 254, ${(c.alpha * 0.92).toFixed(3)})`;
+        } else if (facet.shade === 'mid') {
+          ctx.fillStyle = `rgba(186, 230, 253, ${(c.alpha * 0.72).toFixed(3)})`;
+        } else {
+          ctx.fillStyle = `rgba(125, 211, 252, ${(c.alpha * 0.46).toFixed(3)})`;
+        }
+        ctx.fill();
+        ctx.strokeStyle = `rgba(224, 242, 254, ${(c.alpha * 0.55).toFixed(3)})`;
+        ctx.lineWidth = 0.9;
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
-    // Thermal updraft swirling zones
+    // Thermal updraft swirling zones (faceted origami/blueprint vortex)
     for (const t of this.thermals) {
       ctx.save();
       ctx.translate(t.x, t.y);
@@ -1365,33 +1599,70 @@ export class DogfightArena {
       ctx.arc(0, 0, t.radius, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.strokeStyle = 'rgba(125, 211, 252, 0.36)';
+      // Faceted octagonal blueprint boundary
+      ctx.strokeStyle = 'rgba(125, 211, 252, 0.22)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      for (let v = 0; v < 8; v++) {
+        const va = t.phase * 0.35 + (v * Math.PI * 2) / 8;
+        const vx = Math.cos(va) * t.radius * 0.94;
+        const vy = Math.sin(va) * t.radius * 0.94;
+        if (v === 0) ctx.moveTo(vx, vy);
+        else ctx.lineTo(vx, vy);
+      }
+      ctx.closePath();
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.strokeStyle = 'rgba(125, 211, 252, 0.42)';
       ctx.lineWidth = 1.6;
       for (let arc = 0; arc < 3; arc++) {
         const a0 = t.phase + (arc * Math.PI * 2) / 3;
         ctx.beginPath();
-        ctx.arc(0, 0, t.radius * (0.42 + arc * 0.2), a0, a0 + 1.15);
+        ctx.arc(0, 0, t.radius * (0.4 + arc * 0.2), a0, a0 + 1.15);
         ctx.stroke();
       }
-      ctx.fillStyle = 'rgba(186, 230, 253, 0.5)';
+      ctx.fillStyle = 'rgba(186, 230, 253, 0.62)';
       ctx.font = '700 10px ui-monospace, monospace';
       ctx.textAlign = 'center';
       ctx.fillText('▲ UPDRAFT', 0, 4);
       ctx.restore();
     }
 
-    // Wind gust streak hints
+    // Tapered wind-streak airflow ribbons
     ctx.save();
-    ctx.strokeStyle = 'rgba(224, 242, 254, 0.14)';
-    ctx.lineWidth = 1.2;
     const wCos = Math.cos(this.windAngle);
     const wSin = Math.sin(this.windAngle);
-    for (let i = 0; i < 9; i++) {
-      const sx = ((i * 193 + this.elapsed * this.windStrength * 2.2 * wCos) % (this.width + 120) + (this.width + 120)) % (this.width + 120) - 60;
-      const sy = ((i * 127 + this.elapsed * this.windStrength * 2.2 * wSin) % (this.height + 120) + (this.height + 120)) % (this.height + 120) - 60;
+    const perpX = -wSin;
+    const perpY = wCos;
+    for (let i = 0; i < 14; i++) {
+      const layerSpeed = 1.6 + (i % 3) * 0.85;
+      const len = 46 + (i % 4) * 20;
+      const sx =
+        (((i * 211 + this.elapsed * this.windStrength * layerSpeed * wCos) % (this.width + 160)) + (this.width + 160)) %
+          (this.width + 160) -
+        80;
+      const sy =
+        (((i * 139 + this.elapsed * this.windStrength * layerSpeed * wSin) % (this.height + 160)) + (this.height + 160)) %
+          (this.height + 160) -
+        80;
+      const ex = sx + wCos * len;
+      const ey = sy + wSin * len;
+      const waveAmp = Math.sin(this.elapsed * 2.4 + i * 1.3) * 5;
+      const cx = (sx + ex) * 0.5 + perpX * waveAmp;
+      const cy = (sy + ey) * 0.5 + perpY * waveAmp;
+
+      const rGrad = ctx.createLinearGradient(sx, sy, ex, ey);
+      const alpha = 0.08 + (i % 3) * 0.05;
+      rGrad.addColorStop(0, 'rgba(224, 242, 254, 0)');
+      rGrad.addColorStop(0.45, `rgba(186, 230, 253, ${alpha.toFixed(3)})`);
+      rGrad.addColorStop(1, 'rgba(224, 242, 254, 0)');
+      ctx.strokeStyle = rGrad;
+      ctx.lineWidth = i % 3 === 2 ? 1.8 : 1.15;
       ctx.beginPath();
       ctx.moveTo(sx, sy);
-      ctx.lineTo(sx + wCos * 34, sy + wSin * 34);
+      ctx.quadraticCurveTo(cx, cy, ex, ey);
       ctx.stroke();
     }
     ctx.restore();
@@ -1557,10 +1828,52 @@ export class DogfightArena {
     // Player plane
     if (!this.gameOver) {
       const p = this.player;
-      const blinkHide = p.invulnTimer > 0 && p.evadeTimer <= 0 && Math.floor(this.elapsed * 20) % 2 === 0;
+      const hasSpawnShield = p.spawnShieldTimer > 0;
+      const blinkHide = !hasSpawnShield && p.invulnTimer > 0 && p.evadeTimer <= 0 && Math.floor(this.elapsed * 20) % 2 === 0;
       if (!blinkHide) {
         ctx.save();
         ctx.translate(p.x, p.y);
+        if (hasSpawnShield) {
+          const shieldFade = Math.min(1, p.spawnShieldTimer / 0.55);
+          const pulse = 0.78 + Math.sin(this.elapsed * 14) * 0.22;
+          const shieldR = 38 + Math.sin(this.elapsed * 8) * 2.2;
+
+          // Translucent hexagonal origami invulnerability shield shimmer
+          const aura = ctx.createRadialGradient(0, 0, 12, 0, 0, shieldR + 8);
+          aura.addColorStop(0, `rgba(56, 189, 248, ${(0.04 * shieldFade).toFixed(3)})`);
+          aura.addColorStop(0.7, `rgba(56, 189, 248, ${(0.22 * shieldFade * pulse).toFixed(3)})`);
+          aura.addColorStop(1, 'rgba(56, 189, 248, 0)');
+          ctx.fillStyle = aura;
+          ctx.beginPath();
+          ctx.arc(0, 0, shieldR + 8, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.save();
+          ctx.rotate(this.elapsed * 1.4);
+          ctx.strokeStyle = `rgba(125, 211, 252, ${(0.88 * shieldFade * pulse).toFixed(3)})`;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          for (let v = 0; v < 6; v++) {
+            const a = (v * Math.PI * 2) / 6;
+            const vx = Math.cos(a) * shieldR;
+            const vy = Math.sin(a) * shieldR;
+            if (v === 0) ctx.moveTo(vx, vy);
+            else ctx.lineTo(vx, vy);
+          }
+          ctx.closePath();
+          ctx.stroke();
+
+          // Counter-rotating dashed inner shimmer ring
+          ctx.rotate(-this.elapsed * 3.1);
+          ctx.strokeStyle = `rgba(224, 242, 254, ${(0.72 * shieldFade).toFixed(3)})`;
+          ctx.lineWidth = 1.25;
+          ctx.setLineDash([6, 6]);
+          ctx.beginPath();
+          ctx.arc(0, 0, shieldR - 6, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        }
         if (p.evadeTimer > 0) {
           ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
           ctx.lineWidth = 2.4;
@@ -1717,6 +2030,7 @@ export class DogfightArena {
           }
         : null,
       waveBanner: this.waveBannerTimer > 0 ? this.waveBanner : '',
+      waveBannerAlpha: this.waveBannerTimer > 0 ? Math.min(1, this.waveBannerTimer / 0.6) : 0,
       paused: this.paused,
       gameOver: this.gameOver
     });

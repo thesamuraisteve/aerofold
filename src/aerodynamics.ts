@@ -50,14 +50,25 @@ export function computeAerodynamics(bp: PlaneBlueprint): ComputedStats {
   const grade: ComputedStats['grade'] =
     overall >= 76 ? 'S' : overall >= 68 ? 'A' : overall >= 60 ? 'B' : 'C';
 
-  // Determine flight profile moniker
+  // Determine distinct flight profile moniker
   const maxStat = Math.max(speed, agility, armor, firepower, boost);
   let flightProfile = 'Balanced Multirole Jet';
-  if (speed === maxStat && speed >= 75) flightProfile = 'Supersonic Interceptor';
-  else if (agility === maxStat && agility >= 75) flightProfile = 'Hyper-Agile Dogfighter';
-  else if (armor === maxStat && armor >= 72) flightProfile = 'Armored Origami Gunship';
-  else if (firepower === maxStat && firepower >= 78) flightProfile = 'Heavy Strike Fighter';
-  else if (boost === maxStat && boost >= 75) flightProfile = 'Thermal Afterburner Racer';
+  if (speed === maxStat && speed >= 75) {
+    flightProfile = agility >= 74 ? 'Swing-Wing Strike Fighter' : 'Supersonic Interceptor';
+  } else if (agility === maxStat && agility >= 75) {
+    flightProfile =
+      agility >= 84
+        ? 'Apex Agile Dogfighter'
+        : firepower >= 74
+        ? 'Tactical Strike Ace'
+        : 'Hyper-Agile Dogfighter';
+  } else if (armor === maxStat && armor >= 72) {
+    flightProfile = 'Armored Origami Gunship';
+  } else if (firepower === maxStat && firepower >= 78) {
+    flightProfile = 'Heavy Strike Fighter';
+  } else if (boost === maxStat && boost >= 75) {
+    flightProfile = 'Thermal Afterburner Racer';
+  }
 
   // Derived continuous physics values
   const maxSpeed = 290 + (wing.physics.maxSpeedBonus ?? 0) + (nose.physics.speedBonus ?? 0) + prop.stats.speed * 2.2;

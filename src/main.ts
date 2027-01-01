@@ -217,10 +217,12 @@ function updateArenaHud(hud: HudSnapshot): void {
 
   const bannerEl = document.getElementById('hud-wave-banner');
   if (bannerEl) {
-    if (hud.waveBanner) {
+    if (hud.waveBanner && hud.waveBannerAlpha > 0.01) {
       bannerEl.textContent = hud.waveBanner;
+      bannerEl.style.opacity = hud.waveBannerAlpha.toFixed(3);
       bannerEl.classList.remove('hidden');
     } else {
+      bannerEl.style.opacity = '0';
       bannerEl.classList.add('hidden');
     }
   }
