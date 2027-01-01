@@ -75,6 +75,15 @@ describe('Physics, collision, AI targeting & wave scaling', () => {
     }
   });
 
+  it('spawns opening-wave enemies cleanly near top/side edges at least 320px from lower-center player', () => {
+    const player = { x: 640, y: 720 * 0.72 };
+    for (let i = 0; i < 40; i++) {
+      const pos = pickSafeSpawnPosition(1280, 720, player, 320, Math.random, true);
+      expect(Math.hypot(pos.x - player.x, pos.y - player.y)).toBeGreaterThanOrEqual(320);
+      expect(pos.y).toBeLessThanOrEqual(720 * 0.52);
+    }
+  });
+
   it('scales enemy composition and triggers Ace Boss waves every 4th wave', () => {
     const w1 = buildWavePlan(1);
     const w3 = buildWavePlan(3);

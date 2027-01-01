@@ -3,7 +3,8 @@ export type WingId =
   | 'swept-delta'
   | 'forward-raptor'
   | 'stealth-diamond'
-  | 'wide-glider';
+  | 'wide-glider'
+  | 'tomcat-sweep';
 
 export type TailId =
   | 'twin-vtail'
@@ -34,14 +35,16 @@ export type PaperStockId =
   | 'blueprint-cyan'
   | 'origami-gold'
   | 'stealth-carbon'
-  | 'crimson-ace';
+  | 'crimson-ace'
+  | 'holo-violet';
 
 export type DecalId =
   | 'none'
   | 'wing-stripes'
   | 'ace-star'
   | 'shark-mouth'
-  | 'chevron-bolt';
+  | 'chevron-bolt'
+  | 'roundel-emblem';
 
 export interface StatModifier {
   speed: number;
@@ -68,7 +71,7 @@ export interface PaperStockSpec {
   defaultPrimary: string;
   defaultAccent: string;
   creaseColor: string;
-  pattern: 'notebook' | 'blueprint' | 'gold' | 'carbon' | 'matte';
+  pattern: 'notebook' | 'blueprint' | 'gold' | 'carbon' | 'matte' | 'holo';
 }
 
 export interface DecalSpec {
@@ -149,6 +152,7 @@ export interface PlayerEntity {
   evadeTimer: number;       // barrel-roll active duration
   evadeCooldown: number;
   invulnTimer: number;
+  spawnShieldTimer: number; // initial launch shield shimmer duration
   spreadShotTimer: number;
   overchargeTimer: number;
   laserActiveTimer: number;
@@ -235,13 +239,19 @@ export interface ThermalZone {
   phase: number;
 }
 
+export interface OrigamiCloudFacet {
+  points: Array<[number, number]>;
+  shade: 'light' | 'mid' | 'shadow';
+}
+
 export interface CloudLayer {
   x: number;
   y: number;
   radius: number;
   depth: number; // 0.15..0.55 parallax factor
   alpha: number;
-  puffs: Array<{ dx: number; dy: number; r: number }>;
+  rotation: number;
+  facets: OrigamiCloudFacet[];
 }
 
 export interface FloatingText {
@@ -290,6 +300,7 @@ export interface HudSnapshot {
   inThermal: boolean;
   boss: { name: string; hp: number; maxHp: number; phase: number } | null;
   waveBanner: string;
+  waveBannerAlpha: number;
   paused: boolean;
   gameOver: boolean;
 }

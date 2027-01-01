@@ -70,9 +70,9 @@
           <!-- AERODYNAMICS TELEMETRY -->
           <div class="card telemetry-card">
             <div class="telemetry-head">
-              <div>
+              <div class="telemetry-title-row">
                 <span class="kicker">AERODYNAMIC PROFILE</span>
-                <h2 id="stat-flight-profile">Balanced Multirole Jet</h2>
+                <h2 id="stat-flight-profile" class="flight-class-badge">Balanced Multirole Jet</h2>
               </div>
               <div id="physics-readout" class="physics-readout"></div>
             </div>
@@ -93,18 +93,18 @@
           <div class="card share-card">
             <div class="section-head">
               <span>Blueprint Share Code</span>
-              <span class="section-hint">Base64 JSON Export / Import</span>
+              <span class="section-hint">AF1 Base64 Blueprint</span>
             </div>
             <div class="share-row">
               <input
                 id="share-code-input"
                 class="share-input"
                 type="text"
-                placeholder="Paste AF1:... code or click Export"
+                placeholder="Paste AF1:... blueprint code"
                 aria-label="Blueprint share code"
               />
-              <button id="btn-export-code" type="button" class="mini-btn">Export</button>
-              <button id="btn-import-code" type="button" class="mini-btn accent-mini">Import</button>
+              <button id="btn-export-code" type="button" class="mini-btn share-action-btn" title="Copy Blueprint Share Code">Copy</button>
+              <button id="btn-import-code" type="button" class="mini-btn accent-mini share-action-btn" title="Import Blueprint Share Code">Import</button>
             </div>
           </div>
         </section>
@@ -126,11 +126,11 @@
             <div class="controls-guide">
               <h3>Flight Controls</h3>
               <ul>
-                <li><kbd>W</kbd>/<kbd>S</kbd> or <kbd>↑</kbd>/<kbd>↓</kbd> — Throttle / Airbrake</li>
-                <li><kbd>A</kbd>/<kbd>D</kbd> or <kbd>←</kbd>/<kbd>→</kbd> — Bank &amp; Steer (or Mouse Aim)</li>
-                <li><kbd>Space</kbd> / Left Click — Fire Weapon Pod</li>
-                <li><kbd>Shift</kbd> / Right Click — Afterburner Boost</li>
-                <li><kbd>E</kbd> — Barrel-Roll Evade · <kbd>P</kbd> Pause · <kbd>M</kbd> Mute</li>
+                <li><span class="ctrl-keys"><kbd>W</kbd>/<kbd>S</kbd> or <kbd>↑</kbd>/<kbd>↓</kbd></span><span class="ctrl-action">Throttle / Airbrake</span></li>
+                <li><span class="ctrl-keys"><kbd>A</kbd>/<kbd>D</kbd> or <kbd>←</kbd>/<kbd>→</kbd></span><span class="ctrl-action">Bank &amp; Steer · Mouse Aim</span></li>
+                <li><span class="ctrl-keys"><kbd>Space</kbd> / Left Click</span><span class="ctrl-action">Fire Weapon Pod</span></li>
+                <li><span class="ctrl-keys"><kbd>Shift</kbd> / Right Click</span><span class="ctrl-action">Afterburner Boost</span></li>
+                <li><span class="ctrl-keys"><kbd>E</kbd> Roll · <kbd>P</kbd> Pause · <kbd>M</kbd> Mute</span><span class="ctrl-action">Quick Actions</span></li>
               </ul>
             </div>
 

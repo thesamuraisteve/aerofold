@@ -176,14 +176,7 @@ export class HangarController {
 
     // Save blueprint button
     document.getElementById('btn-save-blueprint')?.addEventListener('click', () => {
-      this.sound.playPickup();
-      if (this.blueprint.id.startsWith('preset-')) {
-        this.blueprint.id = `bp-${Date.now().toString(36)}`;
-      }
-      saveBlueprintToHangar(this.blueprint);
-      saveActiveBlueprint(this.blueprint);
-      this.showToast(`Saved "${this.blueprint.name}" to Hangar`);
-      if (this.activeTab === 'hangar') this.renderPartPanel();
+      this.saveCurrentBlueprint();
     });
 
     // Share code modal / copy-import
@@ -337,19 +330,30 @@ export class HangarController {
       `;
     } else {
       const saved = loadSavedBlueprints();
+      const activeStats = computeAerodynamics(this.blueprint);
       panel.innerHTML = `
         <div class="part-section">
           <div class="section-head"><span>Featured Presets</span><span class="section-hint">Flight-Tested Prototypes</span></div>
-          <div class="preset-grid">
+          <div class="part-grid preset-grid">
             ${PRESET_BLUEPRINTS.map((p) => {
               const st = computeAerodynamics(p);
+              const isCurrent = this.blueprint.id === p.id;
               return `
-              <button type="button" class="part-card" data-load-preset="${p.id}">
+              <button type="button" class="part-card preset-card ${isCurrent ? 'selected' : ''}" data-load-preset="${p.id}">
                 <div class="part-top-row">
-                  <span class="part-title">${escapeHtml(p.name)}</span>
+                  <span class="stock-swatch-row">
+                    <span class="swatch" style="background:${p.primaryColor};border-color:${p.accentColor}"></span>
+                    <span class="part-title">${escapeHtml(p.name)}</span>
+                  </span>
                   <span class="mini-grade grade-${st.grade.toLowerCase()}">${st.grade}</span>
                 </div>
                 <div class="part-tag">${escapeHtml(st.flightProfile)}</div>
+                <div class="preset-stat-strip">
+                  <span>SPD <strong>${st.speed}</strong></span>
+                  <span>AGL <strong>${st.agility}</strong></span>
+                  <span>ARM <strong>${st.armor}</strong></span>
+                  <span>PWR <strong>${st.firepower}</strong></span>
+                </div>
               </button>`;
             }).join('')}
           </div>
@@ -358,7 +362,16 @@ export class HangarController {
           <div class="section-head"><span>Saved Hangar Blueprints (${saved.length})</span><span class="section-hint">Stored Locally</span></div>
           ${
             saved.length === 0
-              ? `<div class="empty-note">Click <strong>Save Blueprint</strong> above to store your custom plane folds here.</div>`
+              ? `<div class="empty-hangar-callout">
+                  <div class="callout-lead">
+                    <span class="swatch callout-swatch" style="background:${this.blueprint.primaryColor};border-color:${this.blueprint.accentColor}"></span>
+                    <div class="callout-copy">
+                      <strong>Save "${escapeHtml(this.blueprint.name)}" to your Hangar</strong>
+                      <span>${escapeHtml(activeStats.flightProfile)} · Class ${activeStats.grade} (${activeStats.overall}) — store custom folds locally or share them with AF1 codes.</span>
+                    </div>
+                  </div>
+                  <button type="button" class="mini-btn accent-mini callout-save-btn" data-save-current-inline>💾 Save Current Design</button>
+                </div>`
               : `<div class="saved-list">
                   ${saved
                     .map((bp) => {
@@ -454,28 +467,50 @@ export class HangarController {
       });
     });
 
-    // Paper stock
+    // Paper stock + live preview hover
     panel.querySelectorAll<HTMLButtonElement>('[data-pick-stock]').forEach((btn) => {
+      const stockId = btn.dataset.pickStock as PlaneBlueprint['paperStock'];
+      const stock = PAPER_STOCKS[stockId];
+      if (!stock) return;
       btn.addEventListener('click', () => {
-        const stockId = btn.dataset.pickStock as PlaneBlueprint['paperStock'];
-        const stock = PAPER_STOCKS[stockId];
-        if (!stock) return;
         this.blueprint.paperStock = stockId;
         this.blueprint.primaryColor = stock.defaultPrimary;
         this.blueprint.accentColor = stock.defaultAccent;
+        this.previewBlueprintOverride = null;
         this.sound.playFoldClick();
         saveActiveBlueprint(this.blueprint);
         this.renderPartPanel();
+        this.renderStats();
+      });
+      btn.addEventListener('mouseenter', () => {
+        this.previewBlueprintOverride = {
+          ...this.blueprint,
+          paperStock: stockId,
+          primaryColor: stock.defaultPrimary,
+          accentColor: stock.defaultAccent
+        };
+      });
+      btn.addEventListener('mouseleave', () => {
+        this.previewBlueprintOverride = null;
       });
     });
 
-    // Decals
+    // Decals + live preview hover
     panel.querySelectorAll<HTMLButtonElement>('[data-pick-decal]').forEach((btn) => {
+      const decalId = btn.dataset.pickDecal as PlaneBlueprint['decal'];
       btn.addEventListener('click', () => {
-        this.blueprint.decal = btn.dataset.pickDecal as PlaneBlueprint['decal'];
+        this.blueprint.decal = decalId;
+        this.previewBlueprintOverride = null;
         this.sound.playFoldClick();
         saveActiveBlueprint(this.blueprint);
         this.renderPartPanel();
+        this.renderStats();
+      });
+      btn.addEventListener('mouseenter', () => {
+        this.previewBlueprintOverride = { ...this.blueprint, decal: decalId };
+      });
+      btn.addEventListener('mouseleave', () => {
+        this.previewBlueprintOverride = null;
       });
     });
 
@@ -522,6 +557,21 @@ export class HangarController {
         this.renderPartPanel();
       });
     });
+
+    panel.querySelector<HTMLButtonElement>('[data-save-current-inline]')?.addEventListener('click', () => {
+      this.saveCurrentBlueprint();
+    });
+  }
+
+  private saveCurrentBlueprint(): void {
+    this.sound.playPickup();
+    if (this.blueprint.id.startsWith('preset-')) {
+      this.blueprint.id = `bp-${Date.now().toString(36)}`;
+    }
+    saveBlueprintToHangar(this.blueprint);
+    saveActiveBlueprint(this.blueprint);
+    this.showToast(`Saved "${this.blueprint.name}" to Hangar`);
+    if (this.activeTab === 'hangar') this.renderPartPanel();
   }
 
   private renderStats(): void {
@@ -572,14 +622,14 @@ export class HangarController {
         .join('');
     }
 
-    // Physics readout strip
+    // Physics readout strip (4 evenly-spaced telemetry pills)
     const physEl = document.getElementById('physics-readout');
     if (physEl) {
       physEl.innerHTML = `
-        <span><strong>${Math.round(stats.maxSpeed)}</strong> kt</span>
-        <span><strong>${stats.maxHp}</strong> HP</span>
-        <span><strong>${stats.turnRate.toFixed(1)}</strong> rad/s</span>
-        <span><strong>${Math.round(stats.stallResistance * 100)}%</strong> lift</span>
+        <span class="stat-pill"><strong>${Math.round(stats.maxSpeed)}</strong><em>kt</em></span>
+        <span class="stat-pill"><strong>${stats.maxHp}</strong><em>HP</em></span>
+        <span class="stat-pill"><strong>${stats.turnRate.toFixed(1)}</strong><em>rad/s</em></span>
+        <span class="stat-pill"><strong>${Math.round(stats.stallResistance * 100)}%</strong><em>lift</em></span>
       `;
     }
 

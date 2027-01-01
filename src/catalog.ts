@@ -52,6 +52,14 @@ export const WINGS: Record<WingId, PartSpec<WingId>> = {
     description: 'Broad double-folded wings catch updrafts effortlessly and resist stalls at low airspeed.',
     stats: { speed: 14, agility: 26, armor: 24, firepower: 10, boost: 26 },
     physics: { maxSpeedBonus: -20, turnBonus: 0.5, stallRes: 0.96 }
+  },
+  'tomcat-sweep': {
+    id: 'tomcat-sweep',
+    name: 'Variable-Sweep Tomcat',
+    tagline: 'Swing-Wing Carrier Fighter',
+    description: 'Swept shoulder gloves and twin-creased wing roots blend high cruise speed with crisp dogfight turns.',
+    stats: { speed: 30, agility: 26, armor: 18, firepower: 18, boost: 18 },
+    physics: { maxSpeedBonus: 62, turnBonus: 0.45, stallRes: 0.82 }
   }
 };
 
@@ -240,6 +248,15 @@ export const PAPER_STOCKS: Record<PaperStockId, PaperStockSpec> = {
     defaultAccent: '#fef3c7',
     creaseColor: '#fca5a5',
     pattern: 'matte'
+  },
+  'holo-violet': {
+    id: 'holo-violet',
+    name: 'Holo Violet Foil',
+    description: 'Iridescent prism cardstock with violet-cyan shimmer and silver fold highlights.',
+    defaultPrimary: '#5b21b6',
+    defaultAccent: '#38bdf8',
+    creaseColor: '#c4b5fd',
+    pattern: 'holo'
   }
 };
 
@@ -248,7 +265,8 @@ export const DECALS: Record<DecalId, DecalSpec> = {
   'wing-stripes': { id: 'wing-stripes', name: 'Wing Stripes', description: 'Twin racing stripes across each wing panel.' },
   'ace-star': { id: 'ace-star', name: 'Ace Star', description: 'Squadron star emblems stamped on the wings.' },
   'shark-mouth': { id: 'shark-mouth', name: 'Shark Mouth', description: 'Fierce painted nose-art teeth & eyes.' },
-  'chevron-bolt': { id: 'chevron-bolt', name: 'Chevron Bolt', description: 'Swept supersonic chevrons along the fuselage.' }
+  'chevron-bolt': { id: 'chevron-bolt', name: 'Chevron Bolt', description: 'Swept supersonic chevrons along the fuselage.' },
+  'roundel-emblem': { id: 'roundel-emblem', name: 'Sky Roundel', description: 'Concentric air-force bullseyes stamped on both wings.' }
 };
 
 export const WING_LIST = Object.values(WINGS);

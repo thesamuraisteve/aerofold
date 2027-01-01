@@ -161,39 +161,59 @@ export function buildWavePlan(wave: number): WaveSpawnPlan {
 
 /**
  * Finds a safe spawn coordinate around the arena edge at least minDistance away from player.
+ * When preferTopAndSides is true (e.g. Wave 1), spawns exclusively along the top and upper side edges
+ * so bogies never ambush the player from below on launch.
  */
 export function pickSafeSpawnPosition(
   width: number,
   height: number,
   player: Vec2,
-  minDistance = 260,
-  rng: () => number = Math.random
+  minDistance = 320,
+  rng: () => number = Math.random,
+  preferTopAndSides = false
 ): Vec2 {
-  const margin = 42;
-  for (let attempt = 0; attempt < 16; attempt++) {
-    const edge = Math.floor(rng() * 4);
+  const margin = 44;
+  for (let attempt = 0; attempt < 24; attempt++) {
     let x = margin;
     let y = margin;
-    if (edge === 0) {
-      x = rng() * width;
-      y = -margin;
-    } else if (edge === 1) {
-      x = width + margin;
-      y = rng() * height;
-    } else if (edge === 2) {
-      x = rng() * width;
-      y = height + margin;
+    if (preferTopAndSides) {
+      const edgeRoll = rng();
+      if (edgeRoll < 0.56) {
+        // Top edge
+        x = width * (0.08 + rng() * 0.84);
+        y = -margin;
+      } else if (edgeRoll < 0.78) {
+        // Upper-right edge
+        x = width + margin;
+        y = height * (0.06 + rng() * 0.44);
+      } else {
+        // Upper-left edge
+        x = -margin;
+        y = height * (0.06 + rng() * 0.44);
+      }
     } else {
-      x = -margin;
-      y = rng() * height;
+      const edge = Math.floor(rng() * 4);
+      if (edge === 0) {
+        x = rng() * width;
+        y = -margin;
+      } else if (edge === 1) {
+        x = width + margin;
+        y = rng() * height;
+      } else if (edge === 2) {
+        x = rng() * width;
+        y = height + margin;
+      } else {
+        x = -margin;
+        y = rng() * height;
+      }
     }
     if (Math.hypot(x - player.x, y - player.y) >= minDistance) {
       return { x, y };
     }
   }
-  // Fallback opposite corner
+  // Fallback far upper corner opposite player
   return {
     x: player.x > width / 2 ? -margin : width + margin,
-    y: player.y > height / 2 ? -margin : height + margin
+    y: preferTopAndSides ? -margin : player.y > height / 2 ? -margin : height + margin
   };
 }
