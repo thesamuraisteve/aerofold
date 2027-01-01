@@ -1,0 +1,39 @@
+{
+  "name": "aerofold",
+  "version": "1.0.0",
+  "description": "Customizable paper plane jet builder & 60fps HTML5 Canvas aerial dogfight arena",
+  "type": "module",
+  "private": false,
+  "license": "MIT",
+  "homepage": "https://thesamuraisteve.github.io/aerofold/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/thesamuraisteve/aerofold.git"
+  },
+  "keywords": [
+    "paper-plane",
+    "game",
+    "html5-canvas",
+    "typescript",
+    "dogfight",
+    "arcade",
+    "aerodynamics",
+    "web-audio",
+    "github-pages"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev-server.mjs",
+    "build:bundle": "esbuild src/main.ts --bundle --format=esm --target=es2020 --sourcemap --outfile=assets/app.js",
+    "build:tsc": "tsc --project tsconfig.json",
+    "build": "npm run build:tsc && npm run build:bundle",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "esbuild": "^0.24.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}
