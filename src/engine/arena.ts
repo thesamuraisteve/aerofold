@@ -1,35 +1,154 @@
 import { computeAerodynamics } from '../aerodynamics.js';
 import type { SoundEngine } from '../audio.js';
-import { renderPaperPlane } from '../renderer/planeRenderer.js';
+import {
+  type CameraMode,
+  type HudCallout,
+  type HudIncomingMissileInfo,
+  type HudTargetScreenInfo,
+  renderHud3D
+} from '../renderer/hud3d.js';
+import { renderPaperPlane3D } from '../renderer/plane3d.js';
 import type {
-  CloudLayer,
   ComputedStats,
-  EnemyEntity,
   EnemyKind,
-  FloatingText,
   HudSnapshot,
-  ParticleEntity,
-  PickupEntity,
-  PickupKind,
-  PlaneBlueprint,
-  PlayerEntity,
-  ProjectileEntity,
-  ThermalZone
+  PlaneBlueprint
 } from '../types.js';
 import {
-  buildWavePlan,
-  circlesOverlap,
-  computeLeadAimAngle,
-  computeThermalEffect,
-  pickSafeSpawnPosition,
-  segmentIntersectsCircle,
-  steerAngleTowards,
-  wrapAngle
-} from './physics.js';
+  type AircraftState3D,
+  type Basis3D,
+  type FlareDecoy,
+  type Flight3DConfig,
+  METERS_TO_FEET,
+  type RadarContact,
+  type SeekerLockState,
+  type Vec3,
+  add3,
+  clamp,
+  clipSegmentToNearPlane,
+  computeBasisFromEuler,
+  computeLeadInterceptPoint3D,
+  computeRadarContact,
+  computeVirtualInstructorInputs,
+  createInitialAircraftState,
+  deriveFlight3DConfig,
+  dist3,
+  dot3,
+  evaluateMissileFlareSpoof,
+  len3,
+  normalize3,
+  projectCameraPoint,
+  projectPoint3D,
+  scale3,
+  stepAircraftFlight3D,
+  sub3,
+  updateSeekerLock,
+  vec3,
+  worldToCamera
+} from './flight3d.js';
+import { buildWavePlan, wrapAngle } from './physics.js';
 
 export interface ArenaCallbacks {
   onHudUpdate: (hud: HudSnapshot) => void;
-  onGameOver: (result: { score: number; wave: number; kills: number; grade: ComputedStats['grade']; planeName: string }) => void;
+  onGameOver: (result: {
+    score: number;
+    wave: number;
+    kills: number;
+    grade: ComputedStats['grade'];
+    planeName: string;
+  }) => void;
+  onCameraModeChange?: (mode: CameraMode) => void;
+  onMouseAimToggle?: () => void;
+}
+
+interface Enemy3D {
+  id: number;
+  kind: EnemyKind;
+  name: string;
+  pos: Vec3;
+  vel: Vec3;
+  yaw: number;
+  pitch: number;
+  roll: number;
+  speed: number;
+  turnRate: number;
+  hp: number;
+  maxHp: number;
+  radius: number;
+  scale: number;
+  fireTimer: number;
+  missileTimer: number;
+  aiTimer: number;
+  orbitSign: 1 | -1;
+  preferredAlt: number;
+  scoreValue: number;
+  blueprint: PlaneBlueprint;
+  hitFlash: number;
+  bossPhase: 1 | 2 | 3;
+  trail: Vec3[];
+}
+
+interface Projectile3D {
+  id: number;
+  fromPlayer: boolean;
+  kind: 'tracer' | 'flak' | 'homing-dart' | 'enemy-tracer';
+  pos: Vec3;
+  prevPos: Vec3;
+  vel: Vec3;
+  damage: number;
+  radius: number;
+  life: number;
+  maxLife: number;
+  color: string;
+  targetId?: number;
+}
+
+interface Missile3D {
+  id: number;
+  fromPlayer: boolean;
+  pos: Vec3;
+  vel: Vec3;
+  speed: number;
+  turnRateRad: number;
+  targetId: number | null; // enemy id if fromPlayer; null = targets player
+  spoofedTarget: Vec3 | null;
+  damage: number;
+  life: number;
+  maxLife: number;
+  trail: Vec3[];
+}
+
+interface Particle3D {
+  pos: Vec3;
+  vel: Vec3;
+  size: number;
+  life: number;
+  maxLife: number;
+  color: string;
+  kind: 'smoke' | 'spark' | 'confetti' | 'ring';
+}
+
+interface Cloud3D {
+  pos: Vec3;
+  scale: number;
+  yaw: number;
+}
+
+interface MountainPeak3D {
+  x: number;
+  z: number;
+  radius: number;
+  height: number;
+  colorA: string;
+  colorB: string;
+}
+
+interface LaserBeam3D {
+  start: Vec3;
+  end: Vec3;
+  life: number;
+  maxLife: number;
+  color: string;
 }
 
 const ENEMY_BLUEPRINTS: Record<Exclude<EnemyKind, 'target-drone'>, PlaneBlueprint> = {
@@ -50,7 +169,7 @@ const ENEMY_BLUEPRINTS: Record<Exclude<EnemyKind, 'target-drone'>, PlaneBlueprin
   interceptor: {
     version: 1,
     id: 'enemy-interceptor',
-    name: 'Agile Interceptor',
+    name: 'Viper Interceptor',
     wing: 'forward-raptor',
     tail: 'canard-delta',
     nose: 'twin-intake',
@@ -64,7 +183,7 @@ const ENEMY_BLUEPRINTS: Record<Exclude<EnemyKind, 'target-drone'>, PlaneBlueprin
   'paper-bomber': {
     version: 1,
     id: 'enemy-bomber',
-    name: 'Heavy Paper Bomber',
+    name: 'Origami Bomber',
     wing: 'wide-glider',
     tail: 'high-t',
     nose: 'reinforced-bumper',
@@ -72,13 +191,13 @@ const ENEMY_BLUEPRINTS: Record<Exclude<EnemyKind, 'target-drone'>, PlaneBlueprin
     weapon: 'confetti-flak',
     paperStock: 'stealth-carbon',
     decal: 'ace-star',
-    primaryColor: '#475569',
+    primaryColor: '#64748b',
     accentColor: '#f97316'
   },
   'ace-boss': {
     version: 1,
     id: 'enemy-boss',
-    name: 'Ace Boss Jet',
+    name: 'Ace Boss',
     wing: 'stealth-diamond',
     tail: 'twin-vtail',
     nose: 'paperclip-heavy',
@@ -86,10 +205,28 @@ const ENEMY_BLUEPRINTS: Record<Exclude<EnemyKind, 'target-drone'>, PlaneBlueprin
     weapon: 'laser-beam',
     paperStock: 'origami-gold',
     decal: 'shark-mouth',
-    primaryColor: '#991b1b',
+    primaryColor: '#dc2626',
     accentColor: '#facc15'
   }
 };
+
+const SUPPLY_DRONE_BLUEPRINT: PlaneBlueprint = {
+  version: 1,
+  id: 'supply-drone',
+  name: 'Supply Drone',
+  wing: 'wide-glider',
+  tail: 'high-t',
+  nose: 'reinforced-bumper',
+  propulsion: 'glide-capacitor',
+  weapon: 'staple-twin',
+  paperStock: 'origami-gold',
+  decal: 'ace-star',
+  primaryColor: '#38bdf8',
+  accentColor: '#fde047'
+};
+
+const SUN_DIR = normalize3({ x: 0.42, y: 0.36, z: 0.83 });
+const BASE_FOV_RAD = (68 * Math.PI) / 180;
 
 export class DogfightArena {
   private canvas: HTMLCanvasElement;
@@ -103,16 +240,40 @@ export class DogfightArena {
 
   private blueprint!: PlaneBlueprint;
   private stats!: ComputedStats;
-  private player!: PlayerEntity;
+  private flightConfig!: Flight3DConfig;
+  private aircraft!: AircraftState3D;
 
-  private enemies: EnemyEntity[] = [];
-  private projectiles: ProjectileEntity[] = [];
-  private particles: ParticleEntity[] = [];
-  private pickups: PickupEntity[] = [];
-  private thermals: ThermalZone[] = [];
-  private clouds: CloudLayer[] = [];
-  private floatingTexts: FloatingText[] = [];
-  private bossLasers: Array<{ x1: number; y1: number; x2: number; y2: number; life: number; maxLife: number }> = [];
+  private hp = 120;
+  private maxHp = 120;
+  private missiles = 6;
+  private maxMissiles = 6;
+  private flares = 14;
+  private maxFlares = 14;
+  private flareCooldown = 0;
+  private missileCooldown = 0;
+  private fireTimer = 0;
+  private invulnTimer = 2.5;
+
+  private cameraMode: CameraMode = 'chase';
+  private camYaw = 0;
+  private camPitch = 0;
+  private camRoll = 0;
+  private currentFovRad = BASE_FOV_RAD;
+
+  private seekerTargetId: number | null = null;
+  private seekerLockProgress = 0;
+  private seekerState: SeekerLockState = 'idle';
+
+  private enemies: Enemy3D[] = [];
+  private projectiles: Projectile3D[] = [];
+  private activeMissiles: Missile3D[] = [];
+  private flareDecoys: FlareDecoy[] = [];
+  private particles: Particle3D[] = [];
+  private laserBeams: LaserBeam3D[] = [];
+  private clouds: Cloud3D[] = [];
+  private mountains: MountainPeak3D[] = [];
+  private leftContrail: Vec3[] = [];
+  private rightContrail: Vec3[] = [];
 
   private nextId = 1;
   private score = 0;
@@ -123,14 +284,7 @@ export class DogfightArena {
   private waveBanner = '';
   private waveBannerTimer = 0;
   private waveClearDelay = 0;
-
-  private windAngle = 0.4;
-  private windTargetAngle = 0.4;
-  private windStrength = 28;
-  private windTimer = 8;
-  private inThermal = false;
-  private skyOffsetX = 0;
-  private skyOffsetY = 0;
+  private callout: HudCallout | null = null;
 
   private screenShake = 0;
   private elapsed = 0;
@@ -147,6 +301,7 @@ export class DogfightArena {
   private mouseLeftDown = false;
   private mouseRightDown = false;
   private hudEmitAccum = 0;
+  private contrailAccum = 0;
 
   constructor(canvas: HTMLCanvasElement, sound: SoundEngine, callbacks: ArenaCallbacks) {
     this.canvas = canvas;
@@ -167,17 +322,59 @@ export class DogfightArena {
     if (opts.showFoldLines !== undefined) this.showFoldLines = opts.showFoldLines;
   }
 
+  public getCameraMode(): CameraMode {
+    return this.cameraMode;
+  }
+
+  public toggleCameraMode(): CameraMode {
+    this.cameraMode = this.cameraMode === 'chase' ? 'cockpit' : 'chase';
+    this.sound.playFoldClick();
+    this.triggerCallout(
+      this.cameraMode === 'cockpit' ? 'DCS GLASS COCKPIT VIEW' : '3D CHASE CAMERA',
+      '#42ff87',
+      1.3
+    );
+    this.callbacks.onCameraModeChange?.(this.cameraMode);
+    return this.cameraMode;
+  }
+
   public start(blueprint: PlaneBlueprint): void {
     this.blueprint = { ...blueprint };
     this.stats = computeAerodynamics(this.blueprint);
+    this.flightConfig = deriveFlight3DConfig(this.blueprint, this.stats);
     this.resize();
+
+    this.aircraft = createInitialAircraftState(this.flightConfig, 1380);
+    this.camYaw = this.aircraft.yaw;
+    this.camPitch = this.aircraft.pitch;
+    this.camRoll = this.aircraft.roll;
+    this.currentFovRad = BASE_FOV_RAD;
+
+    this.hp = this.flightConfig.maxHp;
+    this.maxHp = this.flightConfig.maxHp;
+    this.missiles = this.flightConfig.missileCapacity;
+    this.maxMissiles = this.flightConfig.missileCapacity;
+    this.flares = this.flightConfig.flareCapacity;
+    this.maxFlares = this.flightConfig.flareCapacity;
+    this.flareCooldown = 0;
+    this.missileCooldown = 0;
+    this.fireTimer = 0;
+    this.invulnTimer = 2.8;
+
+    this.cameraMode = 'chase';
+    this.seekerTargetId = null;
+    this.seekerLockProgress = 0;
+    this.seekerState = 'searching';
 
     this.enemies = [];
     this.projectiles = [];
+    this.activeMissiles = [];
+    this.flareDecoys = [];
     this.particles = [];
-    this.pickups = [];
-    this.floatingTexts = [];
-    this.bossLasers = [];
+    this.laserBeams = [];
+    this.leftContrail = [];
+    this.rightContrail = [];
+
     this.score = 0;
     this.wave = 1;
     this.kills = 0;
@@ -188,37 +385,12 @@ export class DogfightArena {
     this.paused = false;
     this.gameOver = false;
     this.waveClearDelay = 0;
+    this.callout = null;
+    this.mousePos = { x: this.width * 0.5, y: this.height * 0.48 };
 
-    this.player = {
-      x: this.width * 0.5,
-      y: this.height * 0.72,
-      vx: 0,
-      vy: -this.stats.cruiseSpeed,
-      angle: -Math.PI / 2,
-      angularVelocity: 0,
-      bankAngle: 0,
-      hp: this.stats.maxHp,
-      maxHp: this.stats.maxHp,
-      energy: 100,
-      maxEnergy: 100,
-      boostCooldownTimer: 0,
-      boosting: false,
-      fireTimer: 0,
-      evadeTimer: 0,
-      evadeCooldown: 0,
-      invulnTimer: 2.5,
-      spawnShieldTimer: 2.5,
-      spreadShotTimer: 0,
-      overchargeTimer: 0,
-      laserActiveTimer: 0,
-      laserAngle: -Math.PI / 2,
-      trail: []
-    };
-    this.skyOffsetX = 0;
-    this.skyOffsetY = 0;
-
-    this.initEnvironment();
+    this.initEnvironment3D();
     this.spawnWave(1);
+    this.callbacks.onCameraModeChange?.(this.cameraMode);
 
     this.running = true;
     this.lastFrameTime = performance.now();
@@ -229,6 +401,7 @@ export class DogfightArena {
 
   public stop(): void {
     this.running = false;
+    this.sound.stopContinuous();
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
@@ -241,6 +414,7 @@ export class DogfightArena {
   public setPaused(paused: boolean): void {
     if (this.gameOver || !this.running) return;
     this.paused = paused;
+    if (paused) this.sound.stopContinuous();
     this.lastFrameTime = performance.now();
     this.emitHud();
   }
@@ -273,7 +447,7 @@ export class DogfightArena {
     this.canvas.addEventListener('mousemove', this.handleMouseMove);
     this.canvas.addEventListener('mousedown', this.handleMouseDown);
     window.addEventListener('mouseup', this.handleMouseUp);
-    this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    this.canvas.addEventListener('contextmenu', this.handleContextMenu);
   }
 
   public destroy(): void {
@@ -285,12 +459,18 @@ export class DogfightArena {
     this.canvas.removeEventListener('mousemove', this.handleMouseMove);
     this.canvas.removeEventListener('mousedown', this.handleMouseDown);
     window.removeEventListener('mouseup', this.handleMouseUp);
+    this.canvas.removeEventListener('contextmenu', this.handleContextMenu);
   }
+
+  private handleContextMenu = (e: MouseEvent): void => {
+    e.preventDefault();
+  };
 
   private handleWindowBlur = (): void => {
     this.keys.clear();
     this.mouseLeftDown = false;
     this.mouseRightDown = false;
+    this.sound.stopContinuous();
   };
 
   private handleResize = (): void => {
@@ -304,8 +484,17 @@ export class DogfightArena {
       e.preventDefault();
     }
     this.keys.add(code);
-    if (code === 'KeyE' && !this.paused && !this.gameOver) {
-      this.tryBarrelRoll();
+
+    if (this.paused || this.gameOver) return;
+
+    if (code === 'KeyC') {
+      this.toggleCameraMode();
+    } else if (code === 'KeyF') {
+      this.tryFireFox2Missile();
+    } else if (code === 'KeyX') {
+      this.tryPopFlares();
+    } else if (code === 'KeyV') {
+      this.callbacks.onMouseAimToggle?.();
     }
   };
 
@@ -322,7 +511,10 @@ export class DogfightArena {
   private handleMouseDown = (e: MouseEvent): void => {
     if (!this.running || this.paused || this.gameOver) return;
     if (e.button === 0) this.mouseLeftDown = true;
-    if (e.button === 2) this.mouseRightDown = true;
+    if (e.button === 2) {
+      this.mouseRightDown = true;
+      this.tryFireFox2Missile();
+    }
   };
 
   private handleMouseUp = (e: MouseEvent): void => {
@@ -330,293 +522,238 @@ export class DogfightArena {
     if (e.button === 2) this.mouseRightDown = false;
   };
 
-  private createOrigamiCloudFacets(radius: number, variant: number): CloudLayer['facets'] {
-    const r = radius;
-    if (variant % 3 === 0) {
-      // Swept origami cumulus ridge (5 interlocking polygonal facets)
-      return [
-        {
-          points: [
-            [-r * 1.15, r * 0.12],
-            [-r * 0.45, -r * 0.46],
-            [r * 0.05, -r * 0.14],
-            [-r * 0.36, r * 0.28]
-          ],
-          shade: 'light'
-        },
-        {
-          points: [
-            [-r * 0.45, -r * 0.46],
-            [r * 0.36, -r * 0.56],
-            [r * 0.58, -r * 0.04],
-            [r * 0.05, -r * 0.14]
-          ],
-          shade: 'light'
-        },
-        {
-          points: [
-            [r * 0.36, -r * 0.56],
-            [r * 1.18, r * 0.06],
-            [r * 0.58, -r * 0.04]
-          ],
-          shade: 'mid'
-        },
-        {
-          points: [
-            [-r * 0.36, r * 0.28],
-            [r * 0.05, -r * 0.14],
-            [r * 0.58, -r * 0.04],
-            [r * 0.42, r * 0.36]
-          ],
-          shade: 'mid'
-        },
-        {
-          points: [
-            [-r * 1.15, r * 0.12],
-            [-r * 0.36, r * 0.28],
-            [r * 0.42, r * 0.36],
-            [r * 1.18, r * 0.06],
-            [r * 0.68, r * 0.42],
-            [-r * 0.72, r * 0.4]
-          ],
-          shade: 'shadow'
-        }
-      ];
-    }
-
-    if (variant % 3 === 1) {
-      // Twin-peak folded paper cloud
-      return [
-        {
-          points: [
-            [-r * 1.05, r * 0.2],
-            [-r * 0.52, -r * 0.36],
-            [-r * 0.08, r * 0.05]
-          ],
-          shade: 'light'
-        },
-        {
-          points: [
-            [-r * 0.52, -r * 0.36],
-            [r * 0.18, -r * 0.5],
-            [r * 0.32, r * 0.08],
-            [-r * 0.08, r * 0.05]
-          ],
-          shade: 'light'
-        },
-        {
-          points: [
-            [r * 0.18, -r * 0.5],
-            [r * 1.05, r * 0.14],
-            [r * 0.32, r * 0.08]
-          ],
-          shade: 'mid'
-        },
-        {
-          points: [
-            [-r * 1.05, r * 0.2],
-            [-r * 0.08, r * 0.05],
-            [r * 0.32, r * 0.08],
-            [r * 1.05, r * 0.14],
-            [r * 0.52, r * 0.38],
-            [-r * 0.58, r * 0.36]
-          ],
-          shade: 'shadow'
-        }
-      ];
-    }
-
-    // Sleek diamond cirrus origami kite cloud
-    return [
-      {
-        points: [
-          [-r * 1.1, 0],
-          [-r * 0.15, -r * 0.38],
-          [r * 0.12, -r * 0.02]
-        ],
-        shade: 'light'
-      },
-      {
-        points: [
-          [-r * 0.15, -r * 0.38],
-          [r * 1.1, -r * 0.04],
-          [r * 0.12, -r * 0.02]
-        ],
-        shade: 'mid'
-      },
-      {
-        points: [
-          [-r * 1.1, 0],
-          [r * 0.12, -r * 0.02],
-          [-r * 0.08, r * 0.3]
-        ],
-        shade: 'mid'
-      },
-      {
-        points: [
-          [r * 0.12, -r * 0.02],
-          [r * 1.1, -r * 0.04],
-          [-r * 0.08, r * 0.3]
-        ],
-        shade: 'shadow'
-      }
-    ];
+  private triggerCallout(text: string, color = '#42ff87', duration = 1.65): void {
+    this.callout = { text, color, timer: duration, maxTimer: duration };
   }
 
-  private initEnvironment(): void {
+  private initEnvironment3D(): void {
+    // 32 volumetric 3D origami clouds scattered around airspace
     this.clouds = [];
-    for (let i = 0; i < 12; i++) {
-      const depth = 0.18 + (i % 4) * 0.1 + Math.random() * 0.08;
-      const radius = 48 + depth * 95 + Math.random() * 24;
+    for (let i = 0; i < 32; i++) {
+      const ang = (i / 32) * Math.PI * 2 + (i % 5) * 0.25;
+      const dist = 600 + ((i * 397) % 3400);
       this.clouds.push({
-        x: Math.random() * this.width,
-        y: Math.random() * this.height,
-        radius,
-        depth,
-        alpha: 0.12 + depth * 0.24,
-        rotation: (Math.random() - 0.5) * 0.18,
-        facets: this.createOrigamiCloudFacets(radius, i)
+        pos: {
+          x: Math.sin(ang) * dist,
+          y: 650 + ((i * 211) % 3100),
+          z: Math.cos(ang) * dist + 900
+        },
+        scale: 52 + ((i * 37) % 85),
+        yaw: (i * 0.7) % (Math.PI * 2)
       });
     }
-    this.clouds.sort((a, b) => a.depth - b.depth);
 
-    this.thermals = [
-      {
-        id: this.nextId++,
-        x: this.width * 0.22,
-        y: this.height * 0.34,
-        radius: 104,
-        strength: 160,
-        swirlDir: 1,
-        phase: 0
-      },
-      {
-        id: this.nextId++,
-        x: this.width * 0.78,
-        y: this.height * 0.62,
-        radius: 112,
-        strength: 175,
-        swirlDir: -1,
-        phase: Math.PI
-      }
-    ];
+    // 22 deterministic faceted blueprint mountain ridges ringing the combat theater
+    this.mountains = [];
+    for (let i = 0; i < 22; i++) {
+      const ang = (i / 22) * Math.PI * 2;
+      const ringDist = 2400 + (i % 3) * 1450;
+      const height = 220 + ((i * 97) % 340);
+      this.mountains.push({
+        x: Math.sin(ang) * ringDist,
+        z: Math.cos(ang) * ringDist + 1100,
+        radius: 340 + ((i * 61) % 280),
+        height,
+        colorA: i % 2 === 0 ? '#0d345c' : '#103c68',
+        colorB: i % 2 === 0 ? '#08203a' : '#0a2746'
+      });
+    }
   }
 
   private spawnWave(waveNum: number): void {
     this.wave = waveNum;
     const plan = buildWavePlan(waveNum);
     this.waveBanner = plan.banner;
-    this.waveBannerTimer = 2.4;
+    this.waveBannerTimer = 2.6;
 
     if (plan.isBossWave) {
       this.sound.playBossWarning();
     }
 
+    let spawnIndex = 0;
     for (const group of plan.enemies) {
       for (let i = 0; i < group.count; i++) {
-        this.spawnEnemy(group.kind, plan.hpScale, plan.speedScale, plan.banner);
+        this.spawnEnemy3D(group.kind, plan.hpScale, plan.speedScale, plan.banner, spawnIndex++);
       }
     }
   }
 
-  private spawnEnemy(kind: EnemyKind, hpScale: number, speedScale: number, waveTitle: string): void {
-    const isOpeningWave = this.wave === 1;
-    const pos = pickSafeSpawnPosition(this.width, this.height, this.player, 320, Math.random, isOpeningWave);
-    const angle = Math.atan2(this.player.y - pos.y, this.player.x - pos.x);
+  private spawnEnemy3D(
+    kind: EnemyKind,
+    hpScale: number,
+    speedScale: number,
+    waveTitle: string,
+    index: number
+  ): void {
+    const pBasis = computeBasisFromEuler(this.aircraft.yaw, 0, 0);
+    // Spread bogies cleanly ahead in the forward combat hemisphere so players get immediate visual contact!
+    const spreadAngles = [-0.28, 0.24, -0.05, 0.42, -0.45, 0.14, -0.18, 0.34];
+    const relAng = spreadAngles[index % spreadAngles.length]! + (Math.random() - 0.5) * 0.12;
+    const dist = kind === 'ace-boss' ? 1950 : 950 + (index % 4) * 320 + Math.random() * 260;
+    const altOffset = ((index % 3) - 1) * 210 + (Math.random() - 0.5) * 140;
+
+    const dirX = Math.sin(this.aircraft.yaw + relAng);
+    const dirZ = Math.cos(this.aircraft.yaw + relAng);
+    const spawnPos: Vec3 = {
+      x: this.aircraft.pos.x + dirX * dist,
+      y: clamp(this.aircraft.pos.y + altOffset, 420, 4200),
+      z: this.aircraft.pos.z + dirZ * dist
+    };
+
+    const heading = wrapAngle(this.aircraft.yaw + Math.PI + (Math.random() - 0.5) * 0.8);
 
     if (kind === 'target-drone') {
-      // Keep supply crates well away from player on spawn (>= 320px) and in upper zone on Wave 1
-      let dx = this.width * 0.2 + Math.random() * (this.width * 0.6);
-      let dy = this.height * 0.18 + Math.random() * (this.height * (isOpeningWave ? 0.26 : 0.56));
-      for (let attempt = 0; attempt < 16; attempt++) {
-        const cx = 110 + Math.random() * Math.max(80, this.width - 220);
-        const cy = 110 + Math.random() * Math.max(80, this.height * (isOpeningWave ? 0.36 : 0.68));
-        if (Math.hypot(cx - this.player.x, cy - this.player.y) >= 320) {
-          dx = cx;
-          dy = cy;
-          break;
-        }
-      }
+      const dronePos: Vec3 = {
+        x: this.aircraft.pos.x + pBasis.forward.x * (1200 + index * 200) + pBasis.right.x * (index % 2 === 0 ? -420 : 420),
+        y: clamp(this.aircraft.pos.y + 110, 600, 3200),
+        z: this.aircraft.pos.z + pBasis.forward.z * (1200 + index * 200) + pBasis.right.z * (index % 2 === 0 ? -420 : 420)
+      };
+      const maxHp = Math.round(35 * hpScale);
       this.enemies.push({
         id: this.nextId++,
         kind,
-        name: 'Origami Supply Crate',
-        x: dx,
-        y: dy,
-        vx: (Math.random() - 0.5) * 40,
-        vy: (Math.random() - 0.5) * 40,
-        angle: Math.random() * Math.PI * 2,
-        bankAngle: 0,
-        hp: Math.round(32 * hpScale),
-        maxHp: Math.round(32 * hpScale),
-        radius: 18,
-        speed: 45,
-        turnRate: 1.0,
+        name: 'SUPPLY DRONE',
+        pos: dronePos,
+        vel: { x: Math.sin(heading) * 65, y: 0, z: Math.cos(heading) * 65 },
+        yaw: heading,
+        pitch: 0,
+        roll: 0,
+        speed: 70,
+        turnRate: 0.45,
+        hp: maxHp,
+        maxHp,
+        radius: 26,
+        scale: 1.5,
         fireTimer: 999,
-        aiPhaseTimer: 0,
-        telegraphTimer: 0,
-        telegraphType: 'none',
-        telegraphAngle: 0,
-        scoreValue: 180,
-        blueprint: ENEMY_BLUEPRINTS['scout-dart'],
+        missileTimer: 999,
+        aiTimer: 2,
+        orbitSign: index % 2 === 0 ? 1 : -1,
+        preferredAlt: dronePos.y,
+        scoreValue: 200,
+        blueprint: SUPPLY_DRONE_BLUEPRINT,
         hitFlash: 0,
-        bossPhase: 1
+        bossPhase: 1,
+        trail: []
       });
       return;
     }
 
-    const base =
+    const spec =
       kind === 'scout-dart'
-        ? { hp: 38, speed: 225, turn: 2.8, radius: 16, score: 150, fire: 1.5 }
+        ? { hp: 46, speed: 128, turn: 0.92, radius: 22, scale: 1.55, score: 180, fire: 2.2, missile: 999 }
         : kind === 'interceptor'
-        ? { hp: 58, speed: 268, turn: 3.7, radius: 17, score: 260, fire: 1.05 }
+        ? { hp: 68, speed: 158, turn: 1.25, radius: 23, scale: 1.65, score: 300, fire: 1.65, missile: 9.5 }
         : kind === 'paper-bomber'
-        ? { hp: 135, speed: 150, turn: 1.65, radius: 24, score: 420, fire: 1.8 }
-        : { hp: 460, speed: 205, turn: 2.4, radius: 34, score: 1600, fire: 1.1 };
+        ? { hp: 145, speed: 102, turn: 0.58, radius: 34, scale: 2.35, score: 480, fire: 2.0, missile: 13 }
+        : { hp: 460, speed: 148, turn: 1.05, radius: 44, scale: 3.0, score: 1800, fire: 1.2, missile: 6.5 };
 
-    const maxHp = Math.round(base.hp * hpScale);
-    const bossName = kind === 'ace-boss' ? waveTitle.replace(/^WARNING:\s*ACE BOSS\s*—\s*/i, '') : ENEMY_BLUEPRINTS[kind].name;
+    const maxHp = Math.round(spec.hp * hpScale);
+    const bossName =
+      kind === 'ace-boss'
+        ? waveTitle.replace(/^WARNING:\s*ACE BOSS\s*—\s*/i, '')
+        : ENEMY_BLUEPRINTS[kind].name;
 
     this.enemies.push({
       id: this.nextId++,
       kind,
       name: bossName,
-      x: pos.x,
-      y: pos.y,
-      vx: Math.cos(angle) * base.speed * 0.6,
-      vy: Math.sin(angle) * base.speed * 0.6,
-      angle,
-      bankAngle: 0,
+      pos: spawnPos,
+      vel: { x: Math.sin(heading) * spec.speed, y: 0, z: Math.cos(heading) * spec.speed },
+      yaw: heading,
+      pitch: 0,
+      roll: 0,
+      speed: spec.speed * speedScale,
+      turnRate: spec.turn,
       hp: maxHp,
       maxHp,
-      radius: base.radius,
-      speed: base.speed * speedScale,
-      turnRate: base.turn,
-      fireTimer: (isOpeningWave ? 1.5 : 0.6) + base.fire * (0.4 + Math.random() * 0.7),
-      aiPhaseTimer: 2.5,
-      telegraphTimer: 0,
-      telegraphType: 'none',
-      telegraphAngle: angle,
-      scoreValue: base.score,
+      radius: spec.radius,
+      scale: spec.scale,
+      fireTimer: 1.8 + Math.random() * spec.fire,
+      missileTimer: spec.missile < 100 ? 4.5 + Math.random() * spec.missile : 999,
+      aiTimer: 2 + Math.random() * 3,
+      orbitSign: index % 2 === 0 ? 1 : -1,
+      preferredAlt: clamp(spawnPos.y, 550, 3800),
+      scoreValue: spec.score,
       blueprint: ENEMY_BLUEPRINTS[kind],
       hitFlash: 0,
-      bossPhase: 1
+      bossPhase: 1,
+      trail: []
     });
   }
 
-  private tryBarrelRoll(): void {
-    const p = this.player;
-    if (p.evadeCooldown > 0 || p.energy < 22) return;
-    p.evadeTimer = 0.42;
-    p.invulnTimer = Math.max(p.invulnTimer, 0.48);
-    p.evadeCooldown = 2.4;
-    p.energy = Math.max(0, p.energy - 22);
-    // Crisp burst impulse forward
-    p.vx += Math.cos(p.angle) * 190;
-    p.vy += Math.sin(p.angle) * 190;
-    this.sound.playEvadeWhoosh();
-    this.spawnRing(p.x, p.y, '#38bdf8', 36);
-    this.addFloatingText(p.x, p.y - 22, 'BARREL ROLL!', '#38bdf8', 0.95);
+  private tryFireFox2Missile(): void {
+    if (this.missiles <= 0 || this.missileCooldown > 0) {
+      if (this.missiles <= 0) this.triggerCallout('WINCHESTER — NO FOX-2 MISSILES', '#fbbf24', 1.2);
+      return;
+    }
+
+    const canFireLocked = this.seekerState === 'locked' && this.seekerTargetId !== null;
+    const canQuickFire = this.seekerLockProgress >= 0.55 && this.seekerTargetId !== null;
+
+    if (!canFireLocked && !canQuickFire) {
+      this.triggerCallout('NO IR LOCK — KEEP BOGIE IN SEEKER', '#fbbf24', 1.25);
+      return;
+    }
+
+    const basis = computeBasisFromEuler(this.aircraft.yaw, this.aircraft.pitch, this.aircraft.roll);
+    const sideOffset = this.missiles % 2 === 0 ? -4.5 : 4.5;
+    const spawnPos = add3(
+      this.aircraft.pos,
+      add3(scale3(basis.right, sideOffset), scale3(basis.forward, 6))
+    );
+    const launchSpeed = this.aircraft.speed + 260;
+
+    this.activeMissiles.push({
+      id: this.nextId++,
+      fromPlayer: true,
+      pos: spawnPos,
+      vel: scale3(basis.forward, launchSpeed),
+      speed: Math.max(410, launchSpeed),
+      turnRateRad: 3.4,
+      targetId: this.seekerTargetId,
+      spoofedTarget: null,
+      damage: Math.round(92 + this.stats.firepower * 0.65),
+      life: 6.5,
+      maxLife: 6.5,
+      trail: [spawnPos]
+    });
+
+    this.missiles--;
+    this.missileCooldown = 0.65;
+    this.screenShake = Math.max(this.screenShake, 5);
+    this.sound.playFox2Launch();
+    this.triggerCallout('FOX 2! MISSILE AWAY', '#fbbf24', 1.5);
+  }
+
+  private tryPopFlares(): void {
+    if (this.flares <= 0 || this.flareCooldown > 0) {
+      if (this.flares <= 0) this.triggerCallout('FLARES EMPTY', '#ff4d5e', 1.1);
+      return;
+    }
+
+    const basis = computeBasisFromEuler(this.aircraft.yaw, this.aircraft.pitch, this.aircraft.roll);
+    const burstCount = 5;
+    for (let i = 0; i < burstCount; i++) {
+      const side = (i % 2 === 0 ? 1 : -1) * (22 + Math.random() * 24);
+      const down = -20 - Math.random() * 22;
+      const back = -38 - Math.random() * 25;
+      const ejectionVel = add3(
+        scale3(basis.right, side),
+        add3(scale3(basis.up, down), scale3(basis.forward, back))
+      );
+      this.flareDecoys.push({
+        pos: add3(this.aircraft.pos, scale3(basis.forward, -6)),
+        vel: add3(scale3(this.aircraft.vel, 0.55), ejectionVel),
+        life: 3.4,
+        maxLife: 3.4,
+        heatSignature: 0.96
+      });
+    }
+
+    this.flares--;
+    this.flareCooldown = 0.45;
+    this.sound.playFlarePop();
+    this.triggerCallout('FLARES DEPLOYED!', '#fde047', 1.1);
   }
 
   private loop = (now: number): void => {
@@ -639,70 +776,69 @@ export class DogfightArena {
     this.rafId = requestAnimationFrame(this.loop);
   };
 
+  private getCameraTransform(): { camPos: Vec3; camBasis: Basis3D } {
+    const planeBasis = computeBasisFromEuler(this.aircraft.yaw, this.aircraft.pitch, this.aircraft.roll);
+    if (this.cameraMode === 'cockpit') {
+      const camPos = add3(
+        this.aircraft.pos,
+        add3(scale3(planeBasis.forward, 2.5), scale3(planeBasis.up, 1.35))
+      );
+      return { camPos, camBasis: planeBasis };
+    }
+
+    // War Thunder style 3D Chase Camera trailing behind & slightly above our custom paper jet
+    const camBasis = computeBasisFromEuler(this.camYaw, this.camPitch, this.camRoll * 0.42);
+    const trailDist = this.aircraft.wepActive ? 35 : 31;
+    const liftHeight = 7.4;
+    const camPos = add3(
+      this.aircraft.pos,
+      add3(scale3(camBasis.forward, -trailDist), scale3(camBasis.up, liftHeight))
+    );
+    return { camPos, camBasis };
+  }
+
   private update(dt: number): void {
     this.elapsed += dt;
-    if (this.screenShake > 0) this.screenShake = Math.max(0, this.screenShake - dt * 28);
+    if (this.screenShake > 0) this.screenShake = Math.max(0, this.screenShake - dt * 26);
     if (this.waveBannerTimer > 0) this.waveBannerTimer = Math.max(0, this.waveBannerTimer - dt);
+    if (this.invulnTimer > 0) this.invulnTimer = Math.max(0, this.invulnTimer - dt);
+    if (this.flareCooldown > 0) this.flareCooldown = Math.max(0, this.flareCooldown - dt);
+    if (this.missileCooldown > 0) this.missileCooldown = Math.max(0, this.missileCooldown - dt);
+    if (this.fireTimer > 0) this.fireTimer = Math.max(0, this.fireTimer - dt);
+
+    if (this.callout) {
+      this.callout.timer -= dt;
+      if (this.callout.timer <= 0) this.callout = null;
+    }
+
     if (this.comboTimer > 0) {
       this.comboTimer -= dt;
       if (this.comboTimer <= 0) this.combo = 1;
     }
 
-    // Dynamic wind gusts
-    this.windTimer -= dt;
-    if (this.windTimer <= 0) {
-      this.windTimer = 9 + Math.random() * 6;
-      this.windTargetAngle = wrapAngle(this.windAngle + (Math.random() - 0.5) * 1.9);
-      this.windStrength = 18 + Math.random() * 34;
-    }
-    this.windAngle = steerAngleTowards(this.windAngle, this.windTargetAngle, dt * 0.45);
-
-    // Slowly drift thermals & spin phases
-    for (const t of this.thermals) {
-      t.phase += dt * 2.2 * t.swirlDir;
-      t.x += Math.cos(this.windAngle) * 10 * dt;
-      t.y += Math.sin(this.windAngle) * 10 * dt;
-      if (t.x < -t.radius) t.x = this.width + t.radius;
-      if (t.x > this.width + t.radius) t.x = -t.radius;
-      if (t.y < -t.radius) t.y = this.height + t.radius;
-      if (t.y > this.height + t.radius) t.y = -t.radius;
-    }
-
-    // Drift parallax blueprint sky & origami clouds with wind + subtle flight parallax
-    const wx = Math.cos(this.windAngle) * this.windStrength;
-    const wy = Math.sin(this.windAngle) * this.windStrength;
-    this.skyOffsetX += (wx * 0.22 - this.player.vx * 0.045) * dt;
-    this.skyOffsetY += (wy * 0.22 - this.player.vy * 0.045) * dt;
-    for (const c of this.clouds) {
-      c.x += (wx * 0.85 - this.player.vx * 0.08) * c.depth * dt;
-      c.y += (wy * 0.85 - this.player.vy * 0.08) * c.depth * dt;
-      const pad = c.radius * 1.45;
-      if (c.x < -pad) c.x = this.width + pad;
-      if (c.x > this.width + pad) c.x = -pad;
-      if (c.y < -pad) c.y = this.height + pad;
-      if (c.y > this.height + pad) c.y = -pad;
-    }
-
-    this.updatePlayer(dt, wx, wy);
-    this.updateEnemies(dt, wx, wy);
+    this.updatePlayerFlight(dt);
+    this.updateSeeker(dt);
+    this.updateEnemies(dt);
     this.updateProjectiles(dt);
-    this.updatePickups(dt);
+    this.updateMissiles(dt);
+    this.updateFlares(dt);
     this.updateParticles(dt);
-    this.updateFloatingTexts(dt);
-    for (let i = this.bossLasers.length - 1; i >= 0; i--) {
-      this.bossLasers[i]!.life -= dt;
-      if (this.bossLasers[i]!.life <= 0) this.bossLasers.splice(i, 1);
+
+    for (let i = this.laserBeams.length - 1; i >= 0; i--) {
+      this.laserBeams[i]!.life -= dt;
+      if (this.laserBeams[i]!.life <= 0) this.laserBeams.splice(i, 1);
     }
 
-    // Check wave completion (ignore supply drones if all hostile aircraft are down)
-    const hostileRemaining = this.enemies.filter((e) => e.kind !== 'target-drone').length;
-    if (hostileRemaining === 0) {
+    // Check wave completion
+    const hostilesLeft = this.enemies.filter((e) => e.kind !== 'target-drone').length;
+    if (hostilesLeft === 0) {
       if (this.waveClearDelay <= 0) {
-        this.waveClearDelay = 2.0;
+        this.waveClearDelay = 2.4;
         this.sound.playWaveClear();
-        this.addFloatingText(this.width * 0.5, this.height * 0.36, `WAVE ${this.wave} CLEARED!`, '#4ade80', 1.3);
-        // Small wave clear hull patch
-        this.player.hp = Math.min(this.player.maxHp, this.player.hp + Math.round(this.player.maxHp * 0.14));
+        this.triggerCallout(`WAVE ${this.wave} CLEAR! REARMED +2 FOX-2`, '#42ff87', 2.2);
+        this.hp = Math.min(this.maxHp, this.hp + Math.round(this.maxHp * 0.18));
+        this.missiles = Math.min(this.maxMissiles, this.missiles + 2);
+        this.flares = Math.min(this.maxFlares, this.flares + 4);
       } else {
         this.waveClearDelay -= dt;
         if (this.waveClearDelay <= 0) {
@@ -712,609 +848,604 @@ export class DogfightArena {
     }
   }
 
-  private updatePlayer(dt: number, windX: number, windY: number): void {
-    const p = this.player;
-    const s = this.stats;
+  private updatePlayerFlight(dt: number): void {
+    const keyRollLeft = this.keys.has('KeyA') || this.keys.has('ArrowLeft');
+    const keyRollRight = this.keys.has('KeyD') || this.keys.has('ArrowRight');
+    const keyPitchUp = this.keys.has('ArrowUp');
+    const keyPitchDown = this.keys.has('ArrowDown');
+    const keyYawLeft = this.keys.has('KeyQ');
+    const keyYawRight = this.keys.has('KeyE');
+    const keyThrottleUp = this.keys.has('KeyW');
+    const keyThrottleDown = this.keys.has('KeyS');
+    const wantsWep =
+      this.keys.has('ShiftLeft') ||
+      this.keys.has('ShiftRight') ||
+      (keyThrottleUp && this.aircraft.throttle >= 0.99);
+    const wantsFire = this.keys.has('Space') || this.mouseLeftDown;
 
-    p.fireTimer = Math.max(0, p.fireTimer - dt);
-    p.evadeTimer = Math.max(0, p.evadeTimer - dt);
-    p.evadeCooldown = Math.max(0, p.evadeCooldown - dt);
-    p.invulnTimer = Math.max(0, p.invulnTimer - dt);
-    p.spawnShieldTimer = Math.max(0, p.spawnShieldTimer - dt);
-    p.spreadShotTimer = Math.max(0, p.spreadShotTimer - dt);
-    p.overchargeTimer = Math.max(0, p.overchargeTimer - dt);
-    p.laserActiveTimer = Math.max(0, p.laserActiveTimer - dt);
+    let rollInput = (keyRollRight ? 1 : 0) - (keyRollLeft ? 1 : 0);
+    let pitchInput = (keyPitchUp ? 1 : 0) - (keyPitchDown ? 1 : 0);
+    let yawInput = (keyYawRight ? 1 : 0) - (keyYawLeft ? 1 : 0);
+    const throttleDelta = (keyThrottleUp ? 1 : 0) - (keyThrottleDown ? 1 : 0);
 
-    const turnLeft = this.keys.has('KeyA') || this.keys.has('ArrowLeft');
-    const turnRight = this.keys.has('KeyD') || this.keys.has('ArrowRight');
-    const thrustUp = this.keys.has('KeyW') || this.keys.has('ArrowUp');
-    const brakeDown = this.keys.has('KeyS') || this.keys.has('ArrowDown');
-    const wantsBoost = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || (this.mouseAim && this.mouseRightDown);
-    const wantsFire = this.keys.has('Space') || (this.mouseAim && this.mouseLeftDown);
-
-    // Steering: Keyboard or Mouse-Aim
-    let turnInput = 0;
-    if (this.mouseAim) {
-      const dx = this.mousePos.x - p.x;
-      const dy = this.mousePos.y - p.y;
-      if (dx * dx + dy * dy > 196) {
-        const desired = Math.atan2(dy, dx);
-        const diff = wrapAngle(desired - p.angle);
-        turnInput = Math.max(-1, Math.min(1, diff * 2.4));
+    // War Thunder Mouse-Aim Virtual Instructor when enabled & no manual keyboard stick override
+    const manualStickActive = rollInput !== 0 || pitchInput !== 0;
+    if (this.mouseAim && !manualStickActive) {
+      const { camBasis } = this.getCameraTransform();
+      const focal = (this.height * 0.5) / Math.tan(this.currentFovRad * 0.5);
+      const nx = (this.mousePos.x - this.width * 0.5) / focal;
+      const ny = -(this.mousePos.y - this.height * 0.5) / focal;
+      const desiredDir = normalize3(
+        add3(camBasis.forward, add3(scale3(camBasis.right, nx), scale3(camBasis.up, ny)))
+      );
+      const planeBasis = computeBasisFromEuler(this.aircraft.yaw, this.aircraft.pitch, this.aircraft.roll);
+      const instr = computeVirtualInstructorInputs(planeBasis, desiredDir, this.aircraft.roll);
+      pitchInput = instr.pitchInput;
+      rollInput = instr.rollInput;
+      if (yawInput === 0) yawInput = instr.yawInput;
+    } else if (!manualStickActive && Math.abs(this.aircraft.roll) > 0.01) {
+      // Gentle self-centering roll stability assist only when flying level near 0 bank
+      if (Math.abs(this.aircraft.roll) < 0.12) {
+        rollInput = -this.aircraft.roll * 1.4;
       }
     }
-    if (turnLeft) turnInput = -1;
-    if (turnRight) turnInput = 1;
 
-    const effectiveTurnRate = s.turnRate * (p.boosting ? 0.86 : 1.0);
-    p.angularVelocity = turnInput * effectiveTurnRate;
-    p.angle = wrapAngle(p.angle + p.angularVelocity * dt);
+    this.aircraft = stepAircraftFlight3D(
+      this.aircraft,
+      {
+        pitchInput,
+        rollInput,
+        yawInput,
+        throttleDelta,
+        wepRequested: wantsWep
+      },
+      this.flightConfig,
+      dt
+    );
 
-    // Smooth visual banking roll response
-    const targetBank = Math.max(-1, Math.min(1, turnInput * 0.95));
-    p.bankAngle += (targetBank - p.bankAngle) * Math.min(1, dt * 11);
-
-    // Thermal updraft physics
-    const thermal = computeThermalEffect(p.x, p.y, this.thermals);
-    this.inThermal = thermal.inside;
-
-    // Boosting & energy economy
-    const infiniteBoost = p.overchargeTimer > 0;
-    if (wantsBoost && (p.energy > 4 || infiniteBoost)) {
-      p.boosting = true;
-      if (!infiniteBoost) {
-        p.energy = Math.max(0, p.energy - s.boostDrain * dt);
-        p.boostCooldownTimer = s.boostCooldown;
-      }
+    if (this.aircraft.wepActive) {
       this.sound.playBoostPulse();
-    } else {
-      p.boosting = false;
-      if (p.boostCooldownTimer > 0) {
-        p.boostCooldownTimer = Math.max(0, p.boostCooldownTimer - dt);
-      } else {
-        const regenBonus = thermal.energyBonusPerSec * (this.blueprint.propulsion === 'glide-capacitor' ? 1.55 : 1.0);
-        p.energy = Math.min(p.maxEnergy, p.energy + (s.energyRegen + regenBonus) * dt);
-      }
     }
 
-    // Target speed & responsive arcade aerodynamic thrust
-    let targetSpeed = s.cruiseSpeed;
-    if (thrustUp || this.mouseAim) targetSpeed = s.maxSpeed;
-    if (brakeDown) targetSpeed = s.minSpeed;
-    if (p.boosting) targetSpeed = s.maxSpeed + s.boostThrust * (p.overchargeTimer > 0 ? 1.25 : 1.0);
-
-    const desiredVx = Math.cos(p.angle) * targetSpeed;
-    const desiredVy = Math.sin(p.angle) * targetSpeed;
-
-    // Blend current velocity toward facing vector based on stallResistance (higher = crisper grip, lower = driftier swoop)
-    const grip = 2.8 + s.stallResistance * 4.8;
-    p.vx += (desiredVx - p.vx) * Math.min(1, grip * dt);
-    p.vy += (desiredVy - p.vy) * Math.min(1, grip * dt);
-
-    // Apply subtle wind & thermal forces
-    const windFactor = 0.28 + (1 - s.stallResistance) * 0.25;
-    p.vx += (windX * windFactor + thermal.fx) * dt;
-    p.vy += (windY * windFactor + thermal.fy) * dt;
-
-    p.x += p.vx * dt;
-    p.y += p.vy * dt;
-
-    // Low-hull distress smoke trail when HP < 35%
-    if (p.hp < p.maxHp * 0.35 && Math.random() < dt * 16) {
-      this.particles.push({
-        x: p.x - Math.cos(p.angle) * 16 + (Math.random() - 0.5) * 8,
-        y: p.y - Math.sin(p.angle) * 16 + (Math.random() - 0.5) * 8,
-        vx: -p.vx * 0.15 + (Math.random() - 0.5) * 28,
-        vy: -p.vy * 0.15 + (Math.random() - 0.5) * 28,
-        size: 5 + Math.random() * 4,
-        angle: Math.random() * Math.PI * 2,
-        vAngle: 2,
-        life: 0.45,
-        maxLife: 0.45,
-        color: 'rgba(148, 163, 184, 0.7)',
-        shape: 'smoke'
-      });
+    // Cockpit audio warnings
+    if (this.aircraft.pullUpWarning) {
+      this.sound.playCockpitWarning('pullup');
+    } else if (this.aircraft.stalling) {
+      this.sound.playCockpitWarning('stall');
+    } else if (this.aircraft.overGWarning) {
+      this.sound.playCockpitWarning('overg');
     }
 
-    // Soft aerodynamic airspace boundary cushion
-    const pad = 26;
-    const cushion = 54;
-    if (p.x < cushion) p.vx += (cushion - p.x) * 8 * dt;
-    if (p.x > this.width - cushion) p.vx -= (p.x - (this.width - cushion)) * 8 * dt;
-    if (p.y < cushion) p.vy += (cushion - p.y) * 8 * dt;
-    if (p.y > this.height - cushion) p.vy -= (p.y - (this.height - cushion)) * 8 * dt;
+    // Smooth Chase Camera spring follow + dynamic WEP FOV kick
+    const yawErr = wrapAngle(this.aircraft.yaw - this.camYaw);
+    this.camYaw = wrapAngle(this.camYaw + yawErr * Math.min(1, dt * 7.5));
+    this.camPitch += (this.aircraft.pitch - this.camPitch) * Math.min(1, dt * 7.5);
+    const rollErr = wrapAngle(this.aircraft.roll - this.camRoll);
+    this.camRoll = wrapAngle(this.camRoll + rollErr * Math.min(1, dt * 6.5));
 
-    if (p.x < pad) {
-      p.x = pad;
-      p.vx = Math.abs(p.vx) * 0.45;
-    } else if (p.x > this.width - pad) {
-      p.x = this.width - pad;
-      p.vx = -Math.abs(p.vx) * 0.45;
-    }
-    if (p.y < pad) {
-      p.y = pad;
-      p.vy = Math.abs(p.vy) * 0.45;
-    } else if (p.y > this.height - pad) {
-      p.y = this.height - pad;
-      p.vy = -Math.abs(p.vy) * 0.45;
-    }
+    const targetFov = this.aircraft.wepActive ? (76 * Math.PI) / 180 : BASE_FOV_RAD;
+    this.currentFovRad += (targetFov - this.currentFovRad) * Math.min(1, dt * 4.5);
 
-    // Ribbon trail
-    p.trail.push({
-      x: p.x - Math.cos(p.angle) * 20,
-      y: p.y - Math.sin(p.angle) * 20,
-      life: p.boosting ? 0.52 : 0.34,
-      boosting: p.boosting
-    });
-    for (let i = p.trail.length - 1; i >= 0; i--) {
-      p.trail[i]!.life -= dt;
-      if (p.trail[i]!.life <= 0) p.trail.splice(i, 1);
+    // Record silky wingtip contrails in world space
+    this.contrailAccum += dt;
+    if (this.contrailAccum >= 0.025) {
+      this.contrailAccum = 0;
+      const basis = computeBasisFromEuler(this.aircraft.yaw, this.aircraft.pitch, this.aircraft.roll);
+      const wingSpan = this.blueprint.wing === 'wide-glider' ? 8.2 : 6.1;
+      const leftTip = add3(
+        this.aircraft.pos,
+        add3(scale3(basis.right, -wingSpan), scale3(basis.forward, -4.5))
+      );
+      const rightTip = add3(
+        this.aircraft.pos,
+        add3(scale3(basis.right, wingSpan), scale3(basis.forward, -4.5))
+      );
+      this.leftContrail.push(leftTip);
+      this.rightContrail.push(rightTip);
+      if (this.leftContrail.length > 34) this.leftContrail.shift();
+      if (this.rightContrail.length > 34) this.rightContrail.shift();
     }
 
-    // Weapon fire
-    if (wantsFire && p.fireTimer <= 0) {
+    // Fire Primary Weapon Pod
+    if (wantsFire && this.fireTimer <= 0) {
       this.firePlayerWeapon();
     }
   }
 
   private firePlayerWeapon(): void {
-    const p = this.player;
-    const s = this.stats;
-    p.fireTimer = s.fireInterval * (p.overchargeTimer > 0 ? 0.78 : 1.0);
-    this.sound.playWeapon(s.weaponType);
+    const basis = computeBasisFromEuler(this.aircraft.yaw, this.aircraft.pitch, this.aircraft.roll);
+    const w = this.blueprint.weapon;
+    this.fireTimer = this.flightConfig.cannonFireInterval;
+    this.sound.playWeapon(w);
 
-    const spreadActive = p.spreadShotTimer > 0;
-    const cos = Math.cos(p.angle);
-    const sin = Math.sin(p.angle);
-    const noseX = p.x + cos * 26;
-    const noseY = p.y + sin * 26;
+    const muzzleVel = this.flightConfig.muzzleVelocityMs;
+    const baseVel = this.aircraft.vel;
 
-    if (s.weaponType === 'staple-twin') {
-      const offsets = spreadActive ? [-13, 0, 13] : [-10, 10];
-      const angles = spreadActive ? [-0.08, 0, 0.08] : [0, 0];
-      offsets.forEach((off, idx) => {
-        const ang = p.angle + (angles[idx] ?? 0);
-        const sx = p.x + cos * 14 - sin * off;
-        const sy = p.y + sin * 14 + cos * off;
-        this.projectiles.push({
-          id: this.nextId++,
-          fromPlayer: true,
-          kind: 'staple',
-          x: sx,
-          y: sy,
-          vx: Math.cos(ang) * s.projectileSpeed + p.vx * 0.18,
-          vy: Math.sin(ang) * s.projectileSpeed + p.vy * 0.18,
-          angle: ang,
-          damage: s.damage,
-          radius: 5,
-          life: 1.1,
-          maxLife: 1.1,
-          color: '#fef08a',
-          homingTurnRate: 0
-        });
-      });
-    } else if (s.weaponType === 'rubber-homing') {
-      const count = spreadActive ? 3 : 2;
-      for (let i = 0; i < count; i++) {
-        const fan = (i - (count - 1) / 2) * 0.28;
-        const ang = p.angle + fan;
-        this.projectiles.push({
-          id: this.nextId++,
-          fromPlayer: true,
-          kind: 'homing',
-          x: noseX,
-          y: noseY,
-          vx: Math.cos(ang) * s.projectileSpeed,
-          vy: Math.sin(ang) * s.projectileSpeed,
-          angle: ang,
-          damage: s.damage,
-          radius: 6,
-          life: 2.1,
-          maxLife: 2.1,
-          color: '#fb923c',
-          homingTurnRate: 4.4
-        });
+    if (w === 'laser-beam') {
+      // Instant piercing optic laser ray forward along boresight
+      const beamLen = 2200;
+      const start = add3(this.aircraft.pos, scale3(basis.forward, 8));
+      const end = add3(start, scale3(basis.forward, beamLen));
+      this.laserBeams.push({ start, end, life: 0.14, maxLife: 0.14, color: '#f43f5e' });
+
+      for (let i = this.enemies.length - 1; i >= 0; i--) {
+        const e = this.enemies[i]!;
+        const toE = sub3(e.pos, start);
+        const along = dot3(toE, basis.forward);
+        if (along > 0 && along < beamLen) {
+          const closest = add3(start, scale3(basis.forward, along));
+          const perpDist = dist3(e.pos, closest);
+          if (perpDist <= e.radius + 14) {
+            this.damageEnemy(e, this.flightConfig.cannonDamage * 1.15);
+          }
+        }
       }
-    } else if (s.weaponType === 'confetti-flak') {
-      const pellets = spreadActive ? 8 : 5;
-      const colors = ['#f472b6', '#38bdf8', '#facc15', '#4ade80', '#c084fc'];
-      for (let i = 0; i < pellets; i++) {
-        const fan = ((i / (pellets - 1)) - 0.5) * (spreadActive ? 0.65 : 0.44) + (Math.random() - 0.5) * 0.04;
-        const ang = p.angle + fan;
-        const spd = s.projectileSpeed * (0.9 + Math.random() * 0.2);
+      return;
+    }
+
+    if (w === 'confetti-flak') {
+      const colors = ['#f472b6', '#38bdf8', '#fde047', '#4ade80', '#fb923c'];
+      for (let i = 0; i < 5; i++) {
+        const sx = (Math.random() - 0.5) * 0.095;
+        const sy = (Math.random() - 0.5) * 0.095;
+        const dir = normalize3(
+          add3(basis.forward, add3(scale3(basis.right, sx), scale3(basis.up, sy)))
+        );
+        const pos = add3(this.aircraft.pos, scale3(basis.forward, 9));
         this.projectiles.push({
           id: this.nextId++,
           fromPlayer: true,
           kind: 'flak',
-          x: noseX,
-          y: noseY,
-          vx: Math.cos(ang) * spd,
-          vy: Math.sin(ang) * spd,
-          angle: ang,
-          damage: s.damage,
-          radius: 5.5,
-          life: 0.62,
-          maxLife: 0.62,
-          color: colors[i % colors.length]!,
-          homingTurnRate: 0
+          pos,
+          prevPos: pos,
+          vel: add3(baseVel, scale3(dir, muzzleVel)),
+          damage: this.flightConfig.cannonDamage,
+          radius: 10,
+          life: 1.5,
+          maxLife: 1.5,
+          color: colors[i % colors.length]!
         });
       }
-    } else if (s.weaponType === 'laser-beam') {
-      p.laserActiveTimer = 0.13;
-      p.laserAngle = p.angle;
-      const beamAngles = spreadActive ? [p.angle - 0.12, p.angle, p.angle + 0.12] : [p.angle];
-      const beamLen = 680;
-      for (const bAng of beamAngles) {
-        const ex = noseX + Math.cos(bAng) * beamLen;
-        const ey = noseY + Math.sin(bAng) * beamLen;
-        for (let i = this.enemies.length - 1; i >= 0; i--) {
-          const e = this.enemies[i]!;
-          if (segmentIntersectsCircle(noseX, noseY, ex, ey, e.x, e.y, e.radius + 7)) {
-            this.damageEnemy(e, s.damage, e.x, e.y);
-          }
-        }
-      }
+      return;
+    }
+
+    if (w === 'rubber-homing') {
+      const pos = add3(this.aircraft.pos, scale3(basis.forward, 9));
+      this.projectiles.push({
+        id: this.nextId++,
+        fromPlayer: true,
+        kind: 'homing-dart',
+        pos,
+        prevPos: pos,
+        vel: add3(baseVel, scale3(basis.forward, muzzleVel)),
+        damage: this.flightConfig.cannonDamage,
+        radius: 12,
+        life: 2.8,
+        maxLife: 2.8,
+        color: '#fbbf24',
+        targetId: this.seekerTargetId ?? undefined
+      });
+      return;
+    }
+
+    // Default: Staple Twin-Cannon (dual wing-mounted high-velocity brass tracer salvo)
+    for (const side of [-3.4, 3.4]) {
+      const spreadX = (Math.random() - 0.5) * 0.012;
+      const spreadY = (Math.random() - 0.5) * 0.012;
+      const dir = normalize3(
+        add3(basis.forward, add3(scale3(basis.right, spreadX), scale3(basis.up, spreadY)))
+      );
+      const pos = add3(
+        this.aircraft.pos,
+        add3(scale3(basis.right, side), scale3(basis.forward, 8))
+      );
+      this.projectiles.push({
+        id: this.nextId++,
+        fromPlayer: true,
+        kind: 'tracer',
+        pos,
+        prevPos: pos,
+        vel: add3(baseVel, scale3(dir, muzzleVel)),
+        damage: this.flightConfig.cannonDamage,
+        radius: 9,
+        life: 2.2,
+        maxLife: 2.2,
+        color: '#fde047'
+      });
     }
   }
 
-  private updateEnemies(dt: number, windX: number, windY: number): void {
-    const p = this.player;
+  private updateSeeker(dt: number): void {
+    const basis = computeBasisFromEuler(this.aircraft.yaw, this.aircraft.pitch, this.aircraft.roll);
+    const prevState = this.seekerState;
 
+    const candidates = this.enemies.map((e) => ({ id: e.id, pos: e.pos }));
+    const res = updateSeekerLock(
+      this.aircraft.pos,
+      basis.forward,
+      candidates,
+      this.seekerTargetId,
+      this.seekerLockProgress,
+      dt,
+      this.flightConfig.seekerRangeM,
+      (13.5 * Math.PI) / 180,
+      1.05
+    );
+
+    this.seekerTargetId = res.targetId;
+    this.seekerLockProgress = res.lockProgress;
+    this.seekerState = this.missiles > 0 ? res.state : 'idle';
+
+    if (prevState !== 'locked' && this.seekerState === 'locked') {
+      this.triggerCallout('IR LOCK — FOX 2 READY [F]', '#ff4d5e', 1.1);
+    }
+
+    // Drive continuous AIM-9 Sidewinder IR audio growl -> lock tone
+    this.sound.updateSeekerTone(this.seekerState, this.seekerLockProgress, this.missiles > 0 && !this.paused && !this.gameOver);
+  }
+
+  private updateEnemies(dt: number): void {
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i]!;
       e.hitFlash = Math.max(0, e.hitFlash - dt * 5);
-
-      if (e.kind === 'target-drone') {
-        e.angle += dt * 1.4;
-        e.x += (e.vx + windX * 0.2) * dt;
-        e.y += (e.vy + windY * 0.2) * dt;
-        if (e.x < 40 || e.x > this.width - 40) e.vx *= -1;
-        if (e.y < 40 || e.y > this.height - 40) e.vy *= -1;
-        continue;
-      }
-
-      const distToPlayer = Math.hypot(p.x - e.x, p.y - e.y);
-      let desiredAngle = Math.atan2(p.y - e.y, p.x - e.x);
+      e.fireTimer -= dt;
+      e.missileTimer -= dt;
+      e.aiTimer -= dt;
 
       if (e.kind === 'ace-boss') {
-        this.updateBossBehavior(e, dt, distToPlayer, desiredAngle);
+        const ratio = e.hp / Math.max(1, e.maxHp);
+        e.bossPhase = ratio < 0.35 ? 3 : ratio < 0.68 ? 2 : 1;
+      }
+
+      const toPlayer = sub3(this.aircraft.pos, e.pos);
+      const dist = len3(toPlayer);
+
+      let desiredDir: Vec3;
+      if (e.kind === 'target-drone') {
+        // Gentle scenic figure-8 cruise in front of theater
+        const nextYaw = wrapAngle(e.yaw + dt * 0.28 * e.orbitSign);
+        desiredDir = { x: Math.sin(nextYaw), y: clamp((e.preferredAlt - e.pos.y) * 0.002, -0.15, 0.15), z: Math.cos(nextYaw) };
       } else {
-        // Distinct AI patterns by enemy class
-        if (e.kind === 'scout-dart') {
-          // Swoop toward player, peel away when too close
-          if (distToPlayer < 130) {
-            desiredAngle = wrapAngle(desiredAngle + Math.PI * 0.72);
-          }
-        } else if (e.kind === 'interceptor') {
-          // Agile lead-pursuit flanking
-          desiredAngle = computeLeadAimAngle(e.x, e.y, p.x, p.y, p.vx, p.vy, 470);
-          if (distToPlayer < 165) {
-            desiredAngle = wrapAngle(desiredAngle + Math.sin(this.elapsed * 2 + e.id) * 0.9);
-          }
-        } else if (e.kind === 'paper-bomber') {
-          // Broad circling gunship orbit
-          const orbitOffset = distToPlayer < 240 ? Math.PI * 0.48 : Math.PI * 0.2;
-          desiredAngle = wrapAngle(desiredAngle + orbitOffset);
-        }
-
-        const prevAngle = e.angle;
-        e.angle = steerAngleTowards(e.angle, desiredAngle, e.turnRate * dt);
-        const turnDelta = wrapAngle(e.angle - prevAngle) / Math.max(0.001, dt);
-        e.bankAngle += (Math.max(-1, Math.min(1, turnDelta * 0.4)) - e.bankAngle) * Math.min(1, dt * 8);
-
-        e.vx = Math.cos(e.angle) * e.speed;
-        e.vy = Math.sin(e.angle) * e.speed;
-        e.x += (e.vx + windX * 0.14) * dt;
-        e.y += (e.vy + windY * 0.14) * dt;
-
-        // Enemy weapon fire
-        e.fireTimer -= dt;
-        const aimError = Math.abs(wrapAngle(Math.atan2(p.y - e.y, p.x - e.x) - e.angle));
-        if (e.fireTimer <= 0 && distToPlayer < 560) {
-          if (e.kind === 'paper-bomber') {
-            e.fireTimer = 1.9;
-            for (let s = -1; s <= 1; s++) {
-              const ang = Math.atan2(p.y - e.y, p.x - e.x) + s * 0.25;
-              this.spawnEnemyProjectile(e.x, e.y, ang, 310, 14, '#fb923c', 'boss-orb');
-            }
-          } else if (aimError < 0.45) {
-            e.fireTimer = e.kind === 'interceptor' ? 1.15 : 1.75;
-            const aimAng = computeLeadAimAngle(e.x, e.y, p.x, p.y, p.vx, p.vy, 430);
-            this.spawnEnemyProjectile(e.x, e.y, aimAng, 420, 10, '#f43f5e', 'enemy-dart');
-          }
-        }
-      }
-
-      // Steer enemies cleanly back into the arena if they drift outside margins
-      if (e.x < 16 || e.x > this.width - 16 || e.y < 16 || e.y > this.height - 16) {
-        const toCenter = Math.atan2(this.height * 0.5 - e.y, this.width * 0.5 - e.x);
-        e.angle = steerAngleTowards(e.angle, toCenter, e.turnRate * 1.4 * dt);
-      }
-      if (e.x < -75) e.x = -72;
-      if (e.x > this.width + 75) e.x = this.width + 72;
-      if (e.y < -75) e.y = -72;
-      if (e.y > this.height + 75) e.y = this.height + 72;
-
-      // Plane-to-plane collision with player
-      if (circlesOverlap(p.x, p.y, this.stats.hitboxRadius, e.x, e.y, e.radius * 0.82)) {
-        if (p.invulnTimer <= 0) {
-          this.damagePlayer(e.kind === 'ace-boss' ? 24 : 16);
-        }
-        // Knockback bounce
-        const pushAng = Math.atan2(p.y - e.y, p.x - e.x);
-        p.vx += Math.cos(pushAng) * 180;
-        p.vy += Math.sin(pushAng) * 180;
-      }
-    }
-  }
-
-  private updateBossBehavior(e: EnemyEntity, dt: number, distToPlayer: number, angleToPlayer: number): void {
-    const hpRatio = e.hp / e.maxHp;
-    const nextPhase: 1 | 2 | 3 = hpRatio < 0.35 ? 3 : hpRatio < 0.7 ? 2 : 1;
-    if (nextPhase > e.bossPhase) {
-      e.bossPhase = nextPhase;
-      this.sound.playBossWarning();
-      this.screenShake = Math.max(this.screenShake, 12);
-      this.spawnRing(e.x, e.y, nextPhase === 3 ? '#ef4444' : '#facc15', 86);
-      this.addFloatingText(
-        e.x,
-        e.y - 36,
-        nextPhase === 3 ? 'PHASE 3: APEX FRENZY!' : 'PHASE 2: OVERDRIVE!',
-        nextPhase === 3 ? '#f87171' : '#fde047',
-        1.25
-      );
-    }
-
-    const prevAngle = e.angle;
-    if (e.telegraphTimer > 0) {
-      e.telegraphTimer -= dt;
-      // Slow down slightly while telegraphing an attack
-      e.vx = Math.cos(e.angle) * e.speed * 0.45;
-      e.vy = Math.sin(e.angle) * e.speed * 0.45;
-      if (e.telegraphTimer <= 0) {
-        this.executeBossTelegraph(e);
-      }
-    } else {
-      const desired = distToPlayer < 220 ? wrapAngle(angleToPlayer + 1.2) : angleToPlayer;
-      e.angle = steerAngleTowards(e.angle, desired, e.turnRate * (1 + (e.bossPhase - 1) * 0.2) * dt);
-      e.vx = Math.cos(e.angle) * e.speed * (1 + (e.bossPhase - 1) * 0.12);
-      e.vy = Math.sin(e.angle) * e.speed * (1 + (e.bossPhase - 1) * 0.12);
-
-      e.aiPhaseTimer -= dt;
-      if (e.aiPhaseTimer <= 0) {
-        e.aiPhaseTimer = e.bossPhase === 3 ? 2.4 : 3.2;
-        const roll = Math.random();
-        if (roll < 0.42) {
-          e.telegraphType = 'laser-sweep';
-          e.telegraphTimer = 0.85;
-          e.telegraphAngle = angleToPlayer;
-        } else if (roll < 0.78) {
-          e.telegraphType = 'missile-salvo';
-          e.telegraphTimer = 0.65;
-          e.telegraphAngle = angleToPlayer;
+        // Realistic 3D dogfight AI: close in, weave if too close, break turn if overshooting
+        if (dist < 280) {
+          // Break away and climb slightly to reset attack run
+          const away = normalize3(scale3(toPlayer, -1));
+          const side = normalize3({ x: -away.z * e.orbitSign, y: 0.25, z: away.x * e.orbitSign });
+          desiredDir = normalize3(add3(away, scale3(side, 0.9)));
+        } else if (dist > 2600) {
+          // Re-engage smoothly toward player
+          desiredDir = normalize3(toPlayer);
         } else {
-          e.telegraphType = 'dash';
-          e.telegraphTimer = 0.6;
-          e.telegraphAngle = angleToPlayer;
+          // Tactical dogfight pursuit with slight flanking weave
+          const lead = computeLeadInterceptPoint3D(e.pos, e.vel, this.aircraft.pos, this.aircraft.vel, 520);
+          const toLead = normalize3(sub3(lead, e.pos));
+          const weave = Math.sin(this.elapsed * 0.9 + e.id) * 0.22;
+          desiredDir = normalize3({
+            x: toLead.x + -toLead.z * weave,
+            y: toLead.y + clamp((e.preferredAlt - e.pos.y) * 0.0005, -0.18, 0.18),
+            z: toLead.z + toLead.x * weave
+          });
+        }
+      }
+
+      const desiredYaw = Math.atan2(desiredDir.x, desiredDir.z);
+      const desiredPitch = Math.asin(clamp(desiredDir.y, -0.78, 0.78));
+      const yawDiff = wrapAngle(desiredYaw - e.yaw);
+      const maxTurn = e.turnRate * dt;
+      e.yaw = wrapAngle(e.yaw + clamp(yawDiff, -maxTurn, maxTurn));
+      e.pitch += clamp(desiredPitch - e.pitch, -maxTurn * 0.7, maxTurn * 0.7);
+      e.pitch = clamp(e.pitch, -0.95, 0.95);
+
+      const targetRoll = clamp(yawDiff * 2.2, -1.15, 1.15);
+      e.roll += (targetRoll - e.roll) * Math.min(1, dt * 5);
+
+      const eBasis = computeBasisFromEuler(e.yaw, e.pitch, e.roll);
+      e.vel = scale3(eBasis.forward, e.speed);
+      e.pos = add3(e.pos, scale3(e.vel, dt));
+
+      // Keep bogies above terrain floor
+      if (e.pos.y < 140) {
+        e.pos.y = 140;
+        e.pitch = Math.max(e.pitch, 0.2);
+      }
+
+      // Record light smoke trail for crisp 3D depth perception
+      if (Math.random() < 0.45) {
+        e.trail.push({ ...e.pos });
+        if (e.trail.length > 18) e.trail.shift();
+      }
+
+      // Enemy cannon fire when pointing near player within range
+      if (e.kind !== 'target-drone' && e.fireTimer <= 0 && dist < 1350 && dist > 140) {
+        const align = dot3(eBasis.forward, normalize3(toPlayer));
+        if (align > 0.88) {
+          e.fireTimer = e.kind === 'ace-boss' ? 0.55 : e.kind === 'interceptor' ? 1.05 : 1.55;
+          const aim = normalize3(
+            add3(normalize3(toPlayer), {
+              x: (Math.random() - 0.5) * 0.06,
+              y: (Math.random() - 0.5) * 0.06,
+              z: (Math.random() - 0.5) * 0.06
+            })
+          );
+          const muzzle = add3(e.pos, scale3(eBasis.forward, 10));
+          this.projectiles.push({
+            id: this.nextId++,
+            fromPlayer: false,
+            kind: 'enemy-tracer',
+            pos: muzzle,
+            prevPos: muzzle,
+            vel: scale3(aim, 490),
+            damage: e.kind === 'ace-boss' ? 14 : 9,
+            radius: 7,
+            life: 2.6,
+            maxLife: 2.6,
+            color: '#fb7185'
+          });
+        }
+      }
+
+      // Enemy telegraphed IR homing missile launch (Interceptors, Bombers, Ace Bosses!)
+      if (e.missileTimer <= 0 && dist < 2100 && dist > 380 && this.invulnTimer <= 0) {
+        const align = dot3(eBasis.forward, normalize3(toPlayer));
+        if (align > 0.72) {
+          e.missileTimer = e.kind === 'ace-boss' ? 7.5 : 12.5;
+          const mPos = add3(e.pos, scale3(eBasis.forward, 12));
+          this.activeMissiles.push({
+            id: this.nextId++,
+            fromPlayer: false,
+            pos: mPos,
+            vel: scale3(normalize3(toPlayer), 275),
+            speed: 285,
+            turnRateRad: 1.55,
+            targetId: null,
+            spoofedTarget: null,
+            damage: e.kind === 'ace-boss' ? 28 : 22,
+            life: 7.2,
+            maxLife: 7.2,
+            trail: [mPos]
+          });
+          this.sound.playMissileWarningBeep();
+          this.triggerCallout('WARNING: ENEMY FOX-2 LAUNCHED!', '#ff4d5e', 1.7);
         }
       }
     }
-
-    const turnDelta = wrapAngle(e.angle - prevAngle) / Math.max(0.001, dt);
-    e.bankAngle += (Math.max(-1, Math.min(1, turnDelta * 0.4)) - e.bankAngle) * Math.min(1, dt * 8);
-    e.x += e.vx * dt;
-    e.y += e.vy * dt;
-  }
-
-  private executeBossTelegraph(e: EnemyEntity): void {
-    const p = this.player;
-    if (e.telegraphType === 'laser-sweep') {
-      const beamLen = 840;
-      const ex = e.x + Math.cos(e.telegraphAngle) * beamLen;
-      const ey = e.y + Math.sin(e.telegraphAngle) * beamLen;
-      this.sound.playWeapon('laser-beam');
-      this.screenShake = Math.max(this.screenShake, 9);
-      this.bossLasers.push({ x1: e.x, y1: e.y, x2: ex, y2: ey, life: 0.28, maxLife: 0.28 });
-      if (p.invulnTimer <= 0 && segmentIntersectsCircle(e.x, e.y, ex, ey, p.x, p.y, this.stats.hitboxRadius + 8)) {
-        this.damagePlayer(22);
-      }
-      // Visual sparks along beam
-      for (let s = 40; s < beamLen; s += 38) {
-        this.particles.push({
-          x: e.x + Math.cos(e.telegraphAngle) * s,
-          y: e.y + Math.sin(e.telegraphAngle) * s,
-          vx: (Math.random() - 0.5) * 60,
-          vy: (Math.random() - 0.5) * 60,
-          size: 4,
-          angle: 0,
-          vAngle: 0,
-          life: 0.25,
-          maxLife: 0.25,
-          color: '#facc15',
-          shape: 'spark'
-        });
-      }
-    } else if (e.telegraphType === 'missile-salvo') {
-      const count = 5 + e.bossPhase * 2;
-      for (let k = 0; k < count; k++) {
-        const ang = e.telegraphAngle + ((k / (count - 1)) - 0.5) * 1.15;
-        this.spawnEnemyProjectile(e.x, e.y, ang, 370, 14, '#facc15', 'boss-orb');
-      }
-      this.sound.playWeapon('confetti-flak');
-    } else if (e.telegraphType === 'dash') {
-      e.angle = e.telegraphAngle;
-      e.vx = Math.cos(e.angle) * e.speed * 2.5;
-      e.vy = Math.sin(e.angle) * e.speed * 2.5;
-      this.spawnRing(e.x, e.y, '#ef4444', 52);
-      this.sound.playEvadeWhoosh();
-    }
-    e.telegraphType = 'none';
-  }
-
-  private spawnEnemyProjectile(
-    x: number,
-    y: number,
-    angle: number,
-    speed: number,
-    damage: number,
-    color: string,
-    kind: 'enemy-dart' | 'boss-orb'
-  ): void {
-    this.projectiles.push({
-      id: this.nextId++,
-      fromPlayer: false,
-      kind,
-      x,
-      y,
-      vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed,
-      angle,
-      damage,
-      radius: kind === 'boss-orb' ? 6.5 : 4.5,
-      life: 2.3,
-      maxLife: 2.3,
-      color,
-      homingTurnRate: 0
-    });
   }
 
   private updateProjectiles(dt: number): void {
-    const p = this.player;
-
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
-      const pr = this.projectiles[i]!;
-      pr.life -= dt;
-      if (pr.life <= 0) {
+      const p = this.projectiles[i]!;
+      p.life -= dt;
+      if (p.life <= 0) {
         this.projectiles.splice(i, 1);
         continue;
       }
 
-      // Homing missile tracking + subtle wisp trail
-      if (pr.fromPlayer && pr.homingTurnRate > 0) {
-        if (Math.random() < dt * 28) {
-          this.particles.push({
-            x: pr.x,
-            y: pr.y,
-            vx: -pr.vx * 0.08,
-            vy: -pr.vy * 0.08,
-            size: 3.2,
-            angle: 0,
-            vAngle: 0,
-            life: 0.22,
-            maxLife: 0.22,
-            color: 'rgba(253, 186, 116, 0.7)',
-            shape: 'smoke'
-          });
-        }
-        if (this.enemies.length > 0) {
-          let closest: EnemyEntity | null = null;
-          let bestDist = 520 * 520;
-          for (const e of this.enemies) {
-            const d2 = (e.x - pr.x) ** 2 + (e.y - pr.y) ** 2;
-            if (d2 < bestDist) {
-              bestDist = d2;
-              closest = e;
-            }
-          }
-          if (closest) {
-            const targetAng = Math.atan2(closest.y - pr.y, closest.x - pr.x);
-            const spd = Math.hypot(pr.vx, pr.vy);
-            pr.angle = steerAngleTowards(pr.angle, targetAng, pr.homingTurnRate * dt);
-            pr.vx = Math.cos(pr.angle) * spd;
-            pr.vy = Math.sin(pr.angle) * spd;
-          }
+      // Gentle homing curve for rubber-homing darts
+      if (p.kind === 'homing-dart' && p.fromPlayer) {
+        const target =
+          this.enemies.find((e) => e.id === p.targetId) ??
+          this.enemies.reduce<Enemy3D | null>(
+            (best, e) => (!best || dist3(p.pos, e.pos) < dist3(p.pos, best.pos) ? e : best),
+            null
+          );
+        if (target && dist3(p.pos, target.pos) < 1600) {
+          const speed = len3(p.vel);
+          const curDir = normalize3(p.vel);
+          const wantDir = normalize3(sub3(target.pos, p.pos));
+          const blended = normalize3(add3(curDir, scale3(wantDir, dt * 3.2)));
+          p.vel = scale3(blended, speed);
         }
       }
 
-      pr.x += pr.vx * dt;
-      pr.y += pr.vy * dt;
+      p.prevPos = { ...p.pos };
+      p.pos = add3(p.pos, scale3(p.vel, dt));
 
-      if (pr.x < -60 || pr.x > this.width + 60 || pr.y < -60 || pr.y > this.height + 60) {
-        this.projectiles.splice(i, 1);
-        continue;
-      }
-
-      if (pr.fromPlayer) {
+      if (p.fromPlayer) {
         let hit = false;
         for (let j = this.enemies.length - 1; j >= 0; j--) {
           const e = this.enemies[j]!;
-          if (circlesOverlap(pr.x, pr.y, pr.radius, e.x, e.y, e.radius)) {
-            this.damageEnemy(e, pr.damage, pr.x, pr.y);
+          if (dist3(p.pos, e.pos) <= e.radius + p.radius + 10) {
+            this.damageEnemy(e, p.damage);
             hit = true;
             break;
           }
         }
-        if (hit) this.projectiles.splice(i, 1);
+        if (hit) {
+          this.projectiles.splice(i, 1);
+        }
       } else {
-        if (p.invulnTimer <= 0 && circlesOverlap(pr.x, pr.y, pr.radius, p.x, p.y, this.stats.hitboxRadius)) {
-          this.damagePlayer(pr.damage);
+        if (dist3(p.pos, this.aircraft.pos) <= this.flightConfig.hitboxRadiusM + p.radius) {
+          this.damagePlayer(p.damage);
           this.projectiles.splice(i, 1);
         }
       }
     }
   }
 
-  private damageEnemy(e: EnemyEntity, dmg: number, hitX: number, hitY: number): void {
-    e.hp -= dmg;
-    e.hitFlash = 1;
-    this.sound.playHit(false);
+  private updateMissiles(dt: number): void {
+    let incomingCount = 0;
 
-    // Paper scrap hit sparks
-    for (let k = 0; k < 4; k++) {
-      const a = Math.random() * Math.PI * 2;
-      const spd = 60 + Math.random() * 140;
-      this.particles.push({
-        x: hitX,
-        y: hitY,
-        vx: Math.cos(a) * spd,
-        vy: Math.sin(a) * spd,
-        size: 3 + Math.random() * 3,
-        angle: Math.random() * Math.PI * 2,
-        vAngle: (Math.random() - 0.5) * 14,
-        life: 0.35,
-        maxLife: 0.35,
-        color: e.blueprint.primaryColor,
-        shape: 'scrap'
-      });
+    for (let i = this.activeMissiles.length - 1; i >= 0; i--) {
+      const m = this.activeMissiles[i]!;
+      m.life -= dt;
+      if (m.life <= 0) {
+        this.spawnExplosion3D(m.pos, 14, '#fde047');
+        this.activeMissiles.splice(i, 1);
+        continue;
+      }
+
+      if (!m.fromPlayer && !m.spoofedTarget) {
+        incomingCount++;
+        // Evaluate player thermal flare countermeasure spoofing!
+        const decoyPos = evaluateMissileFlareSpoof(m.pos, m.vel, this.aircraft.pos, this.flareDecoys);
+        if (decoyPos) {
+          m.spoofedTarget = { ...decoyPos };
+          this.triggerCallout('FLARE SPOOFED! MISSILE EVADED', '#42ff87', 1.6);
+          this.sound.playPickup();
+        }
+      }
+
+      // Resolve guidance target position
+      let aimPos: Vec3 | null = m.spoofedTarget;
+      if (!aimPos) {
+        if (m.fromPlayer) {
+          const target = this.enemies.find((e) => e.id === m.targetId);
+          aimPos = target ? target.pos : null;
+        } else {
+          aimPos = this.aircraft.pos;
+        }
+      }
+
+      if (aimPos) {
+        const curDir = normalize3(m.vel);
+        const wantDir = normalize3(sub3(aimPos, m.pos));
+        const maxBlend = clamp(m.turnRateRad * dt, 0, 1);
+        const newDir = normalize3(add3(scale3(curDir, 1 - maxBlend * 0.65), scale3(wantDir, maxBlend)));
+        m.vel = scale3(newDir, m.speed);
+      }
+
+      m.pos = add3(m.pos, scale3(m.vel, dt));
+      m.trail.push({ ...m.pos });
+      if (m.trail.length > 26) m.trail.shift();
+
+      // Smoke plume puff
+      if (Math.random() < 0.6) {
+        this.particles.push({
+          pos: { ...m.pos },
+          vel: { x: (Math.random() - 0.5) * 8, y: (Math.random() - 0.5) * 8, z: (Math.random() - 0.5) * 8 },
+          size: 7,
+          life: 0.75,
+          maxLife: 0.75,
+          color: m.fromPlayer ? '#e2e8f0' : '#fca5a5',
+          kind: 'smoke'
+        });
+      }
+
+      // Impact detection
+      if (m.fromPlayer) {
+        let detonated = false;
+        for (let j = this.enemies.length - 1; j >= 0; j--) {
+          const e = this.enemies[j]!;
+          if (dist3(m.pos, e.pos) <= e.radius + 24) {
+            this.damageEnemy(e, m.damage);
+            this.spawnExplosion3D(m.pos, 26, '#fb923c');
+            detonated = true;
+            break;
+          }
+        }
+        if (detonated) {
+          this.activeMissiles.splice(i, 1);
+        }
+      } else {
+        if (m.spoofedTarget) {
+          if (dist3(m.pos, m.spoofedTarget) < 28) {
+            this.spawnExplosion3D(m.pos, 18, '#fde047');
+            this.activeMissiles.splice(i, 1);
+          }
+        } else if (dist3(m.pos, this.aircraft.pos) <= this.flightConfig.hitboxRadiusM + 14) {
+          this.damagePlayer(m.damage);
+          this.spawnExplosion3D(m.pos, 22, '#ff4d5e');
+          this.activeMissiles.splice(i, 1);
+        }
+      }
     }
 
-    if (e.hp <= 0) {
-      const idx = this.enemies.indexOf(e);
-      if (idx >= 0) this.enemies.splice(idx, 1);
+    if (incomingCount > 0) {
+      this.sound.playMissileWarningBeep();
+    }
+  }
 
-      this.kills += 1;
-      this.combo = Math.min(12, this.combo + 1);
-      this.comboTimer = 4.2;
-      const gained = Math.round(e.scoreValue * (1 + (this.combo - 1) * 0.25));
-      this.score += gained;
+  private updateFlares(dt: number): void {
+    for (let i = this.flareDecoys.length - 1; i >= 0; i--) {
+      const f = this.flareDecoys[i]!;
+      f.life -= dt;
+      if (f.life <= 0) {
+        this.flareDecoys.splice(i, 1);
+        continue;
+      }
+      f.vel.y -= 12 * dt; // fall under gravity
+      f.vel = scale3(f.vel, Math.max(0.82, 1 - dt * 0.55));
+      f.pos = add3(f.pos, scale3(f.vel, dt));
+      f.heatSignature = clamp(f.life / f.maxLife, 0, 1);
 
-      const isBoss = e.kind === 'ace-boss';
-      this.sound.playExplosion(isBoss);
-      this.screenShake = Math.max(this.screenShake, isBoss ? 18 : 7);
-      this.spawnConfettiExplosion(e.x, e.y, e.blueprint.primaryColor, e.blueprint.accentColor, isBoss ? 48 : 22);
-      this.spawnRing(e.x, e.y, isBoss ? '#facc15' : '#f8fafc', isBoss ? 90 : 44);
-      this.addFloatingText(e.x, e.y - 12, `+${gained}${this.combo > 1 ? ` x${this.combo}` : ''}`, isBoss ? '#facc15' : '#fef08a', isBoss ? 1.35 : 1.0);
-
-      // Drop pickups (guaranteed from supply drones & bosses, chance from fighters)
-      const dropChance = e.kind === 'target-drone' || isBoss ? 1.0 : e.kind === 'paper-bomber' ? 0.55 : 0.18;
-      if (Math.random() < dropChance) {
-        this.spawnPickup(e.x, e.y);
+      if (Math.random() < 0.7) {
+        this.particles.push({
+          pos: { ...f.pos },
+          vel: { x: (Math.random() - 0.5) * 14, y: (Math.random() - 0.5) * 14, z: (Math.random() - 0.5) * 14 },
+          size: 8,
+          life: 0.45,
+          maxLife: 0.45,
+          color: '#fef08a',
+          kind: 'smoke'
+        });
       }
     }
   }
 
-  private damagePlayer(dmg: number): void {
-    const p = this.player;
-    p.hp = Math.max(0, p.hp - dmg);
-    p.invulnTimer = 0.55;
+  private updateParticles(dt: number): void {
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i]!;
+      p.life -= dt;
+      if (p.life <= 0) {
+        this.particles.splice(i, 1);
+        continue;
+      }
+      p.pos = add3(p.pos, scale3(p.vel, dt));
+      if (p.kind === 'confetti') {
+        p.vel.y -= 18 * dt;
+      }
+    }
+  }
+
+  private damageEnemy(enemy: Enemy3D, amount: number): void {
+    enemy.hp -= amount;
+    enemy.hitFlash = 1;
+    this.sound.playHit(amount >= 28);
+    this.spawnExplosion3D(enemy.pos, 8, '#fde047');
+
+    if (enemy.hp <= 0) {
+      const idx = this.enemies.indexOf(enemy);
+      if (idx >= 0) this.enemies.splice(idx, 1);
+
+      const isBoss = enemy.kind === 'ace-boss';
+      this.sound.playExplosion(isBoss);
+      this.sound.playSplashConfirm();
+      this.screenShake = Math.max(this.screenShake, isBoss ? 14 : 7);
+
+      // Burst into fluttering origami confetti + fiery blast
+      this.spawnExplosion3D(enemy.pos, isBoss ? 48 : 28, enemy.blueprint.primaryColor);
+      this.spawnExplosion3D(enemy.pos, isBoss ? 32 : 16, '#fb923c');
+
+      if (enemy.kind === 'target-drone') {
+        this.hp = Math.min(this.maxHp, this.hp + 26);
+        this.missiles = Math.min(this.maxMissiles, this.missiles + 2);
+        this.flares = Math.min(this.maxFlares, this.flares + 4);
+        this.triggerCallout('RESUPPLY! +HP +2 FOX-2 +4 FLARES', '#38bdf8', 1.8);
+      } else {
+        this.kills++;
+        this.combo = Math.min(12, this.combo + 1);
+        this.comboTimer = 5.5;
+        const pts = Math.round(enemy.scoreValue * (1 + (this.combo - 1) * 0.2));
+        this.score += pts;
+        this.triggerCallout(
+          isBoss ? `ACE BOSS DOWN! +${pts}` : `SPLASH ONE! ${enemy.name.toUpperCase()} +${pts}`,
+          '#42ff87',
+          1.75
+        );
+      }
+    }
+  }
+
+  private damagePlayer(amount: number): void {
+    if (this.invulnTimer > 0 || this.gameOver) return;
+    this.hp = Math.max(0, this.hp - amount);
     this.screenShake = Math.max(this.screenShake, 11);
     this.sound.playHit(true);
-    this.addFloatingText(p.x, p.y - 24, `-${dmg}`, '#f87171', 1.05);
 
-    if (p.hp <= 0 && !this.gameOver) {
+    if (this.hp <= 0) {
       this.gameOver = true;
+      this.sound.stopContinuous();
       this.sound.playExplosion(true);
-      this.spawnConfettiExplosion(p.x, p.y, this.blueprint.primaryColor, this.blueprint.accentColor, 46);
       this.emitHud();
       this.callbacks.onGameOver({
         score: this.score,
@@ -1326,711 +1457,678 @@ export class DogfightArena {
     }
   }
 
-  private spawnPickup(x: number, y: number): void {
-    const r = Math.random();
-    const kind: PickupKind = r < 0.42 ? 'repair-tape' : r < 0.72 ? 'overcharge-boost' : 'spread-shot';
-    this.pickups.push({
-      id: this.nextId++,
-      kind,
-      x,
-      y,
-      vx: (Math.random() - 0.5) * 35,
-      vy: (Math.random() - 0.5) * 35,
-      radius: 15,
-      life: 12,
-      bobPhase: Math.random() * Math.PI * 2
-    });
-  }
-
-  private updatePickups(dt: number): void {
-    const p = this.player;
-    for (let i = this.pickups.length - 1; i >= 0; i--) {
-      const pk = this.pickups[i]!;
-      pk.life -= dt;
-      pk.bobPhase += dt * 4.5;
-      pk.x += pk.vx * dt;
-      pk.y += pk.vy * dt;
-      pk.vx *= 0.98;
-      pk.vy *= 0.98;
-
-      if (pk.life <= 0) {
-        this.pickups.splice(i, 1);
-        continue;
-      }
-
-      // Gentle magnetic pull when close
-      const dist = Math.hypot(p.x - pk.x, p.y - pk.y);
-      if (dist < 115 && dist > 1) {
-        pk.x += ((p.x - pk.x) / dist) * 190 * dt;
-        pk.y += ((p.y - pk.y) / dist) * 190 * dt;
-      }
-
-      if (circlesOverlap(p.x, p.y, this.stats.hitboxRadius + 8, pk.x, pk.y, pk.radius)) {
-        this.sound.playPickup();
-        if (pk.kind === 'repair-tape') {
-          const heal = Math.round(p.maxHp * 0.35);
-          p.hp = Math.min(p.maxHp, p.hp + heal);
-          this.addFloatingText(pk.x, pk.y - 16, `REPAIR TAPE +${heal} HP`, '#4ade80', 1.05);
-        } else if (pk.kind === 'overcharge-boost') {
-          p.energy = p.maxEnergy;
-          p.overchargeTimer = 7.0;
-          this.addFloatingText(pk.x, pk.y - 16, 'OVERCHARGE BOOST!', '#38bdf8', 1.05);
-        } else {
-          p.spreadShotTimer = 9.0;
-          this.addFloatingText(pk.x, pk.y - 16, 'SPREAD-SHOT ONLINE!', '#f472b6', 1.05);
-        }
-        this.spawnRing(pk.x, pk.y, '#4ade80', 34);
-        this.pickups.splice(i, 1);
-      }
-    }
-  }
-
-  private spawnConfettiExplosion(x: number, y: number, primary: string, accent: string, count: number): void {
-    const palette = [primary, accent, '#fef08a', '#38bdf8', '#f472b6', '#ffffff'];
+  private spawnExplosion3D(pos: Vec3, count: number, color: string): void {
     for (let i = 0; i < count; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const spd = 65 + Math.random() * 260;
-      const life = 0.45 + Math.random() * 0.7;
+      const speed = 28 + Math.random() * 145;
+      const theta = Math.random() * Math.PI * 2;
+      const phi = (Math.random() - 0.5) * Math.PI;
       this.particles.push({
-        x,
-        y,
-        vx: Math.cos(a) * spd,
-        vy: Math.sin(a) * spd,
-        size: 4 + Math.random() * 6,
-        angle: Math.random() * Math.PI * 2,
-        vAngle: (Math.random() - 0.5) * 16,
-        life,
-        maxLife: life,
-        color: palette[i % palette.length]!,
-        shape: 'confetti'
+        pos: { ...pos },
+        vel: {
+          x: Math.cos(theta) * Math.cos(phi) * speed,
+          y: Math.sin(phi) * speed,
+          z: Math.sin(theta) * Math.cos(phi) * speed
+        },
+        size: 6 + Math.random() * 12,
+        life: 0.45 + Math.random() * 0.9,
+        maxLife: 1.35,
+        color: i % 3 === 0 ? '#fef08a' : color,
+        kind: i % 2 === 0 ? 'confetti' : 'spark'
       });
-    }
-  }
-
-  private spawnRing(x: number, y: number, color: string, size: number): void {
-    this.particles.push({
-      x,
-      y,
-      vx: 0,
-      vy: 0,
-      size,
-      angle: 0,
-      vAngle: 0,
-      life: 0.36,
-      maxLife: 0.36,
-      color,
-      shape: 'ring'
-    });
-  }
-
-  private addFloatingText(x: number, y: number, text: string, color: string, scale = 1): void {
-    this.floatingTexts.push({
-      x,
-      y,
-      vy: -42,
-      text,
-      color,
-      life: 1.05,
-      maxLife: 1.05,
-      scale
-    });
-  }
-
-  private updateParticles(dt: number): void {
-    for (let i = this.particles.length - 1; i >= 0; i--) {
-      const pt = this.particles[i]!;
-      pt.life -= dt;
-      if (pt.life <= 0) {
-        this.particles.splice(i, 1);
-        continue;
-      }
-      pt.x += pt.vx * dt;
-      pt.y += pt.vy * dt;
-      pt.vx *= 0.94;
-      pt.vy *= 0.94;
-      pt.angle += pt.vAngle * dt;
-    }
-  }
-
-  private updateFloatingTexts(dt: number): void {
-    for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
-      const ft = this.floatingTexts[i]!;
-      ft.life -= dt;
-      ft.y += ft.vy * dt;
-      if (ft.life <= 0) this.floatingTexts.splice(i, 1);
     }
   }
 
   private render(): void {
     const ctx = this.ctx;
+    const w = this.width;
+    const h = this.height;
+
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
-
-    // Atmospheric sky depth gradient (deep blueprint zenith to luminous horizon haze)
-    const sky = ctx.createLinearGradient(0, 0, 0, this.height);
-    sky.addColorStop(0, '#061529');
-    sky.addColorStop(0.38, '#0c294b');
-    sky.addColorStop(0.76, '#144270');
-    sky.addColorStop(1, '#1d5a8a');
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, this.width, this.height);
-
-    // Subtle upper atmospheric glow for spatial depth
-    const horizonGlow = ctx.createRadialGradient(
-      this.width * 0.5,
-      this.height * 0.92,
-      40,
-      this.width * 0.5,
-      this.height * 0.85,
-      Math.max(this.width, this.height) * 0.72
-    );
-    horizonGlow.addColorStop(0, 'rgba(56, 189, 248, 0.16)');
-    horizonGlow.addColorStop(0.55, 'rgba(14, 165, 233, 0.05)');
-    horizonGlow.addColorStop(1, 'rgba(6, 21, 41, 0)');
-    ctx.fillStyle = horizonGlow;
-    ctx.fillRect(0, 0, this.width, this.height);
-
-    // Parallax blueprint sky grid (minor + major drafting lines + intersection ticks)
-    const minorStep = 64;
-    const majorStep = 128;
-    const minorOffX = ((this.skyOffsetX % minorStep) + minorStep) % minorStep;
-    const minorOffY = ((this.skyOffsetY % minorStep) + minorStep) % minorStep;
-    const majorOffX = (((this.skyOffsetX * 1.45) % majorStep) + majorStep) % majorStep;
-    const majorOffY = (((this.skyOffsetY * 1.45) % majorStep) + majorStep) % majorStep;
-
-    ctx.strokeStyle = 'rgba(125, 211, 252, 0.045)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let x = minorOffX; x < this.width; x += minorStep) {
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, this.height);
-    }
-    for (let y = minorOffY; y < this.height; y += minorStep) {
-      ctx.moveTo(0, y);
-      ctx.lineTo(this.width, y);
-    }
-    ctx.stroke();
-
-    ctx.strokeStyle = 'rgba(125, 211, 252, 0.095)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let x = majorOffX; x < this.width; x += majorStep) {
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, this.height);
-    }
-    for (let y = majorOffY; y < this.height; y += majorStep) {
-      ctx.moveTo(0, y);
-      ctx.lineTo(this.width, y);
-    }
-    ctx.stroke();
-
-    // Subtle blueprint crosshair ticks at major grid intersections
-    ctx.strokeStyle = 'rgba(186, 230, 253, 0.16)';
-    ctx.beginPath();
-    for (let x = majorOffX; x < this.width; x += majorStep) {
-      for (let y = majorOffY; y < this.height; y += majorStep) {
-        ctx.moveTo(x - 4, y);
-        ctx.lineTo(x + 4, y);
-        ctx.moveTo(x, y - 4);
-        ctx.lineTo(x, y + 4);
-      }
-    }
-    ctx.stroke();
 
     // Camera shake offset
     if (this.screenShake > 0.2) {
       ctx.translate((Math.random() - 0.5) * this.screenShake, (Math.random() - 0.5) * this.screenShake);
     }
 
-    // Faceted geometric origami paper clouds (multi-depth parallax)
-    for (const c of this.clouds) {
-      ctx.save();
-      ctx.translate(c.x, c.y);
-      ctx.rotate(c.rotation);
+    const { camPos, camBasis } = this.getCameraTransform();
+    const fov = this.currentFovRad;
 
-      // Soft offset paper shadow for 2.5D folded altitude
+    // 1. Deep Atmospheric 3D Sky & Banking Horizon
+    this.renderSkyAndHorizon(ctx, w, h, camPos, camBasis, fov);
+
+    // 2. 3D Projected Blueprint Terrain Grid, Mountain Ridges & Runway Strip
+    this.renderTerrainAndRunway(ctx, w, h, camPos, camBasis, fov);
+
+    // 3. Volumetric 3D Faceted Origami Clouds
+    this.renderOrigamiClouds3D(ctx, w, h, camPos, camBasis, fov);
+
+    // 4. 3D Contrails, Tracers, Missiles, Flares, Laser Beams & Enemies
+    this.renderWorldEntities3D(ctx, w, h, camPos, camBasis, fov);
+
+    // 5. Player's Own Custom 3D Origami Paper Jet (in Chase Camera mode!)
+    if (this.cameraMode === 'chase') {
+      this.renderPolyline3D(ctx, this.leftContrail, camPos, camBasis, w, h, fov, 'rgba(224, 242, 254, 0.42)', 2.2);
+      this.renderPolyline3D(ctx, this.rightContrail, camPos, camBasis, w, h, fov, 'rgba(224, 242, 254, 0.42)', 2.2);
+
+      const planeBasis = computeBasisFromEuler(this.aircraft.yaw, this.aircraft.pitch, this.aircraft.roll);
+      renderPaperPlane3D(ctx, this.blueprint, this.aircraft.pos, planeBasis, camPos, camBasis, w, h, {
+        scale: 1.0,
+        wepActive: this.aircraft.wepActive,
+        throttle: this.aircraft.throttle,
+        showFoldLines: this.showFoldLines,
+        time: this.elapsed,
+        fovRad: fov
+      });
+    }
+
+    // 6. Authentic DCS World / War Thunder Tactical Fighter HUD + Cockpit + PPI Radar
+    this.renderTacticalHud(ctx, w, h, camPos, camBasis, fov);
+
+    ctx.restore();
+  }
+
+  private renderSkyAndHorizon(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    camPos: Vec3,
+    camBasis: Basis3D,
+    fov: number
+  ): void {
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    const focal = (h * 0.5) / Math.tan(fov * 0.5);
+
+    // Camera pitch and roll extracted directly from basis
+    const pitch = Math.asin(clamp(camBasis.forward.y, -0.99, 0.99));
+    const roll = Math.atan2(-camBasis.right.y, camBasis.up.y);
+    const horizonOffset = Math.tan(pitch) * focal;
+    const diag = Math.hypot(w, h) * 1.4;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(-roll);
+    ctx.translate(0, horizonOffset);
+
+    // Stratospheric sky gradient above horizon
+    const skyGrad = ctx.createLinearGradient(0, -diag, 0, 0);
+    skyGrad.addColorStop(0, '#040c1f');
+    skyGrad.addColorStop(0.45, '#0b2550');
+    skyGrad.addColorStop(0.8, '#16538e');
+    skyGrad.addColorStop(0.95, '#3889be');
+    skyGrad.addColorStop(1, '#7dd3fc');
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(-diag, -diag, diag * 2, diag + 2);
+
+    // Deep atmospheric blueprint ground below horizon
+    const gndGrad = ctx.createLinearGradient(0, 0, 0, diag);
+    gndGrad.addColorStop(0, '#134268');
+    gndGrad.addColorStop(0.18, '#0b2644');
+    gndGrad.addColorStop(0.6, '#07172d');
+    gndGrad.addColorStop(1, '#040d1b');
+    ctx.fillStyle = gndGrad;
+    ctx.fillRect(-diag, 0, diag * 2, diag);
+
+    // Luminous atmospheric horizon haze band
+    const hazeGrad = ctx.createLinearGradient(0, -48, 0, 48);
+    hazeGrad.addColorStop(0, 'rgba(125, 211, 252, 0)');
+    hazeGrad.addColorStop(0.5, 'rgba(186, 230, 253, 0.36)');
+    hazeGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    ctx.fillStyle = hazeGrad;
+    ctx.fillRect(-diag, -48, diag * 2, 96);
+
+    ctx.restore();
+
+    // Sun disc + subtle lens halo
+    const sunWorld = add3(camPos, scale3(SUN_DIR, 12000));
+    const sunP = projectPoint3D(sunWorld, camPos, camBasis, w, h, fov, 10);
+    if (sunP.visible) {
       ctx.save();
-      ctx.translate(7 * c.depth + 3, 10 * c.depth + 5);
-      ctx.fillStyle = `rgba(3, 10, 22, ${(c.alpha * 0.42).toFixed(3)})`;
-      for (const facet of c.facets) {
-        ctx.beginPath();
-        facet.points.forEach(([px, py], idx) => {
-          if (idx === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        });
-        ctx.closePath();
-        ctx.fill();
-      }
+      const sg = ctx.createRadialGradient(sunP.x, sunP.y, 4, sunP.x, sunP.y, 130);
+      sg.addColorStop(0, 'rgba(255, 253, 240, 0.95)');
+      sg.addColorStop(0.18, 'rgba(254, 240, 138, 0.52)');
+      sg.addColorStop(0.55, 'rgba(56, 189, 248, 0.14)');
+      sg.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.arc(sunP.x, sunP.y, 130, 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
+    }
+  }
 
-      // Faceted origami cloud faces with directional shading & fold creases
-      for (const facet of c.facets) {
+  private renderTerrainAndRunway(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    camPos: Vec3,
+    camBasis: Basis3D,
+    fov: number
+  ): void {
+    const gridStep = 320;
+    const gridExtent = 14; // 14 * 320m = ~4.5 km visible blueprint grid
+    const snapX = Math.floor(camPos.x / gridStep) * gridStep;
+    const snapZ = Math.floor(camPos.z / gridStep) * gridStep;
+
+    ctx.save();
+    for (let i = -gridExtent; i <= gridExtent; i++) {
+      const worldX = snapX + i * gridStep;
+      const isMajor = Math.abs(Math.round(worldX / gridStep)) % 4 === 0;
+      const a = worldToCamera(vec3(worldX, 0, snapZ - gridExtent * gridStep), camPos, camBasis);
+      const b = worldToCamera(vec3(worldX, 0, snapZ + gridExtent * gridStep), camPos, camBasis);
+      const clipped = clipSegmentToNearPlane(a, b, 20);
+      if (clipped) {
+        const p1 = projectCameraPoint(clipped[0], w, h, fov);
+        const p2 = projectCameraPoint(clipped[1], w, h, fov);
+        ctx.strokeStyle = isMajor ? 'rgba(56, 189, 248, 0.28)' : 'rgba(56, 189, 248, 0.12)';
+        ctx.lineWidth = isMajor ? 1.25 : 0.85;
         ctx.beginPath();
-        facet.points.forEach(([px, py], idx) => {
-          if (idx === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        });
+        ctx.moveTo(p1.x, p1.y);
+        ctx.lineTo(p2.x, p2.y);
+        ctx.stroke();
+      }
+
+      const worldZ = snapZ + i * gridStep;
+      const isMajorZ = Math.abs(Math.round(worldZ / gridStep)) % 4 === 0;
+      const c = worldToCamera(vec3(snapX - gridExtent * gridStep, 0, worldZ), camPos, camBasis);
+      const d = worldToCamera(vec3(snapX + gridExtent * gridStep, 0, worldZ), camPos, camBasis);
+      const clippedZ = clipSegmentToNearPlane(c, d, 20);
+      if (clippedZ) {
+        const p1 = projectCameraPoint(clippedZ[0], w, h, fov);
+        const p2 = projectCameraPoint(clippedZ[1], w, h, fov);
+        ctx.strokeStyle = isMajorZ ? 'rgba(56, 189, 248, 0.28)' : 'rgba(56, 189, 248, 0.12)';
+        ctx.lineWidth = isMajorZ ? 1.25 : 0.85;
+        ctx.beginPath();
+        ctx.moveTo(p1.x, p1.y);
+        ctx.lineTo(p2.x, p2.y);
+        ctx.stroke();
+      }
+    }
+
+    // Illuminated Airbase Runway Strip at origin (x: -55..+55, z: -200..+1800)
+    const drawGroundQuad = (pts: Vec3[], fill: string, stroke?: string) => {
+      const camPts = pts.map((pt) => worldToCamera(pt, camPos, camBasis));
+      if (camPts.some((cp) => cp.z < 18)) return;
+      const scr = camPts.map((cp) => projectCameraPoint(cp, w, h, fov));
+      ctx.beginPath();
+      scr.forEach((s, idx) => (idx === 0 ? ctx.moveTo(s.x, s.y) : ctx.lineTo(s.x, s.y)));
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+      if (stroke) {
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
+      }
+    };
+
+    drawGroundQuad(
+      [vec3(-55, 2, -200), vec3(55, 2, -200), vec3(55, 2, 1800), vec3(-55, 2, 1800)],
+      'rgba(15, 23, 42, 0.86)',
+      'rgba(125, 211, 252, 0.55)'
+    );
+
+    // Runway centerline dashes & approach lights
+    for (let z = -100; z < 1700; z += 140) {
+      const a = worldToCamera(vec3(0, 3, z), camPos, camBasis);
+      const b = worldToCamera(vec3(0, 3, z + 75), camPos, camBasis);
+      const cl = clipSegmentToNearPlane(a, b, 15);
+      if (cl) {
+        const p1 = projectCameraPoint(cl[0], w, h, fov);
+        const p2 = projectCameraPoint(cl[1], w, h, fov);
+        ctx.strokeStyle = 'rgba(248, 250, 252, 0.78)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(p1.x, p1.y);
+        ctx.lineTo(p2.x, p2.y);
+        ctx.stroke();
+      }
+    }
+
+    // Faceted 3D origami mountain ridges (depth sorted back-to-front)
+    const sortedMtns = this.mountains
+      .map((m) => ({ m, depth: worldToCamera(vec3(m.x, m.height * 0.4, m.z), camPos, camBasis).z }))
+      .filter((item) => item.depth > 60 && item.depth < 7200)
+      .sort((a, b) => b.depth - a.depth);
+
+    for (const { m } of sortedMtns) {
+      const peak = vec3(m.x, m.height, m.z);
+      const b0 = vec3(m.x - m.radius, 0, m.z - m.radius * 0.6);
+      const b1 = vec3(m.x + m.radius * 0.85, 0, m.z - m.radius * 0.75);
+      const b2 = vec3(m.x + m.radius * 0.7, 0, m.z + m.radius * 0.9);
+      const b3 = vec3(m.x - m.radius * 0.8, 0, m.z + m.radius * 0.75);
+
+      const faces: Array<[Vec3, Vec3, Vec3, string]> = [
+        [peak, b0, b1, m.colorA],
+        [peak, b1, b2, m.colorB],
+        [peak, b2, b3, m.colorA],
+        [peak, b3, b0, m.colorB]
+      ];
+      for (const [v0, v1, v2, col] of faces) {
+        const c0 = worldToCamera(v0, camPos, camBasis);
+        const c1 = worldToCamera(v1, camPos, camBasis);
+        const c2 = worldToCamera(v2, camPos, camBasis);
+        if (c0.z < 30 || c1.z < 30 || c2.z < 30) continue;
+        const p0 = projectCameraPoint(c0, w, h, fov);
+        const p1 = projectCameraPoint(c1, w, h, fov);
+        const p2 = projectCameraPoint(c2, w, h, fov);
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.lineTo(p1.x, p1.y);
+        ctx.lineTo(p2.x, p2.y);
         ctx.closePath();
-        if (facet.shade === 'light') {
-          ctx.fillStyle = `rgba(224, 242, 254, ${(c.alpha * 0.92).toFixed(3)})`;
-        } else if (facet.shade === 'mid') {
-          ctx.fillStyle = `rgba(186, 230, 253, ${(c.alpha * 0.72).toFixed(3)})`;
-        } else {
-          ctx.fillStyle = `rgba(125, 211, 252, ${(c.alpha * 0.46).toFixed(3)})`;
-        }
+        ctx.fillStyle = col;
         ctx.fill();
-        ctx.strokeStyle = `rgba(224, 242, 254, ${(c.alpha * 0.55).toFixed(3)})`;
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.22)';
         ctx.lineWidth = 0.9;
         ctx.stroke();
       }
-      ctx.restore();
-    }
-
-    // Thermal updraft swirling zones (faceted origami/blueprint vortex)
-    for (const t of this.thermals) {
-      ctx.save();
-      ctx.translate(t.x, t.y);
-      const grad = ctx.createRadialGradient(0, 0, 8, 0, 0, t.radius);
-      grad.addColorStop(0, 'rgba(56, 189, 248, 0.22)');
-      grad.addColorStop(0.65, 'rgba(56, 189, 248, 0.08)');
-      grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(0, 0, t.radius, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Faceted octagonal blueprint boundary
-      ctx.strokeStyle = 'rgba(125, 211, 252, 0.22)';
-      ctx.lineWidth = 1;
-      ctx.setLineDash([5, 5]);
-      ctx.beginPath();
-      for (let v = 0; v < 8; v++) {
-        const va = t.phase * 0.35 + (v * Math.PI * 2) / 8;
-        const vx = Math.cos(va) * t.radius * 0.94;
-        const vy = Math.sin(va) * t.radius * 0.94;
-        if (v === 0) ctx.moveTo(vx, vy);
-        else ctx.lineTo(vx, vy);
-      }
-      ctx.closePath();
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      ctx.strokeStyle = 'rgba(125, 211, 252, 0.42)';
-      ctx.lineWidth = 1.6;
-      for (let arc = 0; arc < 3; arc++) {
-        const a0 = t.phase + (arc * Math.PI * 2) / 3;
-        ctx.beginPath();
-        ctx.arc(0, 0, t.radius * (0.4 + arc * 0.2), a0, a0 + 1.15);
-        ctx.stroke();
-      }
-      ctx.fillStyle = 'rgba(186, 230, 253, 0.62)';
-      ctx.font = '700 10px ui-monospace, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText('▲ UPDRAFT', 0, 4);
-      ctx.restore();
-    }
-
-    // Tapered wind-streak airflow ribbons
-    ctx.save();
-    const wCos = Math.cos(this.windAngle);
-    const wSin = Math.sin(this.windAngle);
-    const perpX = -wSin;
-    const perpY = wCos;
-    for (let i = 0; i < 14; i++) {
-      const layerSpeed = 1.6 + (i % 3) * 0.85;
-      const len = 46 + (i % 4) * 20;
-      const sx =
-        (((i * 211 + this.elapsed * this.windStrength * layerSpeed * wCos) % (this.width + 160)) + (this.width + 160)) %
-          (this.width + 160) -
-        80;
-      const sy =
-        (((i * 139 + this.elapsed * this.windStrength * layerSpeed * wSin) % (this.height + 160)) + (this.height + 160)) %
-          (this.height + 160) -
-        80;
-      const ex = sx + wCos * len;
-      const ey = sy + wSin * len;
-      const waveAmp = Math.sin(this.elapsed * 2.4 + i * 1.3) * 5;
-      const cx = (sx + ex) * 0.5 + perpX * waveAmp;
-      const cy = (sy + ey) * 0.5 + perpY * waveAmp;
-
-      const rGrad = ctx.createLinearGradient(sx, sy, ex, ey);
-      const alpha = 0.08 + (i % 3) * 0.05;
-      rGrad.addColorStop(0, 'rgba(224, 242, 254, 0)');
-      rGrad.addColorStop(0.45, `rgba(186, 230, 253, ${alpha.toFixed(3)})`);
-      rGrad.addColorStop(1, 'rgba(224, 242, 254, 0)');
-      ctx.strokeStyle = rGrad;
-      ctx.lineWidth = i % 3 === 2 ? 1.8 : 1.15;
-      ctx.beginPath();
-      ctx.moveTo(sx, sy);
-      ctx.quadraticCurveTo(cx, cy, ex, ey);
-      ctx.stroke();
-    }
-    ctx.restore();
-
-    // Pickups
-    for (const pk of this.pickups) {
-      const bob = Math.sin(pk.bobPhase) * 4;
-      ctx.save();
-      ctx.translate(pk.x, pk.y + bob);
-      const color = pk.kind === 'repair-tape' ? '#4ade80' : pk.kind === 'overcharge-boost' ? '#38bdf8' : '#f472b6';
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.arc(0, 0, pk.radius, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = color;
-      ctx.font = 'bold 13px ui-monospace, monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(pk.kind === 'repair-tape' ? '+' : pk.kind === 'overcharge-boost' ? '⚡' : '✦', 0, 0.5);
-      ctx.restore();
-    }
-
-    // Player ribbon trail
-    if (this.player.trail.length > 1) {
-      for (let i = 1; i < this.player.trail.length; i++) {
-        const a = this.player.trail[i - 1]!;
-        const b = this.player.trail[i]!;
-        const alpha = Math.max(0, Math.min(1, b.life / 0.5));
-        ctx.strokeStyle = b.boosting
-          ? `rgba(56, 189, 248, ${(alpha * 0.72).toFixed(3)})`
-          : `rgba(241, 245, 249, ${(alpha * 0.35).toFixed(3)})`;
-        ctx.lineWidth = b.boosting ? 5 * alpha : 2.6 * alpha;
-        ctx.beginPath();
-        ctx.moveTo(a.x, a.y);
-        ctx.lineTo(b.x, b.y);
-        ctx.stroke();
-      }
-    }
-
-    // Player laser beam visual
-    if (this.player.laserActiveTimer > 0) {
-      const p = this.player;
-      const spreadActive = p.spreadShotTimer > 0;
-      const angles = spreadActive ? [p.laserAngle - 0.12, p.laserAngle, p.laserAngle + 0.12] : [p.laserAngle];
-      const alpha = p.laserActiveTimer / 0.13;
-      for (const ang of angles) {
-        const sx = p.x + Math.cos(ang) * 26;
-        const sy = p.y + Math.sin(ang) * 26;
-        const ex = sx + Math.cos(ang) * 680;
-        const ey = sy + Math.sin(ang) * 680;
-        ctx.strokeStyle = `rgba(239, 68, 68, ${(alpha * 0.75).toFixed(3)})`;
-        ctx.lineWidth = 7;
-        ctx.beginPath();
-        ctx.moveTo(sx, sy);
-        ctx.lineTo(ex, ey);
-        ctx.stroke();
-
-        ctx.strokeStyle = `rgba(254, 242, 242, ${alpha.toFixed(3)})`;
-        ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        ctx.moveTo(sx, sy);
-        ctx.lineTo(ex, ey);
-        ctx.stroke();
-      }
-    }
-
-    // Enemies
-    for (const e of this.enemies) {
-      // Boss telegraph overlays
-      if (e.telegraphTimer > 0) {
-        ctx.save();
-        if (e.telegraphType === 'laser-sweep') {
-          ctx.strokeStyle = 'rgba(250, 204, 21, 0.72)';
-          ctx.lineWidth = 3;
-          ctx.setLineDash([10, 6]);
-          ctx.beginPath();
-          ctx.moveTo(e.x, e.y);
-          ctx.lineTo(e.x + Math.cos(e.telegraphAngle) * 780, e.y + Math.sin(e.telegraphAngle) * 780);
-          ctx.stroke();
-        } else {
-          ctx.strokeStyle = e.telegraphType === 'dash' ? 'rgba(239, 68, 68, 0.8)' : 'rgba(250, 204, 21, 0.8)';
-          ctx.lineWidth = 2.5;
-          ctx.beginPath();
-          ctx.arc(e.x, e.y, e.radius + 14 + Math.sin(this.elapsed * 26) * 5, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-        ctx.restore();
-      }
-
-      ctx.save();
-      ctx.translate(e.x, e.y);
-      ctx.rotate(e.angle);
-
-      if (e.kind === 'target-drone') {
-        // Origami diamond crate
-        ctx.fillStyle = e.hitFlash > 0.2 ? '#ffffff' : '#fef3c7';
-        ctx.strokeStyle = '#d97706';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(16, 0);
-        ctx.lineTo(0, 16);
-        ctx.lineTo(-16, 0);
-        ctx.lineTo(0, -16);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(-16, 0);
-        ctx.lineTo(16, 0);
-        ctx.moveTo(0, -16);
-        ctx.lineTo(0, 16);
-        ctx.stroke();
-      } else {
-        const enemyScale = e.kind === 'ace-boss' ? 1.55 : e.kind === 'paper-bomber' ? 1.15 : 0.78;
-        renderPaperPlane(ctx, e.blueprint, {
-          scale: enemyScale,
-          bank: e.bankAngle,
-          boosting: e.kind === 'ace-boss',
-          showFoldLines: this.showFoldLines,
-          showShadow: true,
-          hitFlash: e.hitFlash,
-          time: this.elapsed
-        });
-      }
-      ctx.restore();
-
-      // Enemy mini HP bar when damaged
-      if (e.hp < e.maxHp && e.kind !== 'ace-boss') {
-        const bw = 34;
-        const bx = e.x - bw / 2;
-        const by = e.y - e.radius - 12;
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.75)';
-        ctx.fillRect(bx, by, bw, 4);
-        ctx.fillStyle = '#f43f5e';
-        ctx.fillRect(bx, by, bw * Math.max(0, e.hp / e.maxHp), 4);
-      }
-    }
-
-    // Boss active laser beam flashes
-    for (const bl of this.bossLasers) {
-      const alpha = Math.max(0, bl.life / bl.maxLife);
-      ctx.save();
-      ctx.strokeStyle = `rgba(250, 204, 21, ${(alpha * 0.85).toFixed(3)})`;
-      ctx.lineWidth = 14 * alpha;
-      ctx.beginPath();
-      ctx.moveTo(bl.x1, bl.y1);
-      ctx.lineTo(bl.x2, bl.y2);
-      ctx.stroke();
-
-      ctx.strokeStyle = `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
-      ctx.lineWidth = 4.5 * alpha;
-      ctx.beginPath();
-      ctx.moveTo(bl.x1, bl.y1);
-      ctx.lineTo(bl.x2, bl.y2);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Player plane
-    if (!this.gameOver) {
-      const p = this.player;
-      const hasSpawnShield = p.spawnShieldTimer > 0;
-      const blinkHide = !hasSpawnShield && p.invulnTimer > 0 && p.evadeTimer <= 0 && Math.floor(this.elapsed * 20) % 2 === 0;
-      if (!blinkHide) {
-        ctx.save();
-        ctx.translate(p.x, p.y);
-        if (hasSpawnShield) {
-          const shieldFade = Math.min(1, p.spawnShieldTimer / 0.55);
-          const pulse = 0.78 + Math.sin(this.elapsed * 14) * 0.22;
-          const shieldR = 38 + Math.sin(this.elapsed * 8) * 2.2;
-
-          // Translucent hexagonal origami invulnerability shield shimmer
-          const aura = ctx.createRadialGradient(0, 0, 12, 0, 0, shieldR + 8);
-          aura.addColorStop(0, `rgba(56, 189, 248, ${(0.04 * shieldFade).toFixed(3)})`);
-          aura.addColorStop(0.7, `rgba(56, 189, 248, ${(0.22 * shieldFade * pulse).toFixed(3)})`);
-          aura.addColorStop(1, 'rgba(56, 189, 248, 0)');
-          ctx.fillStyle = aura;
-          ctx.beginPath();
-          ctx.arc(0, 0, shieldR + 8, 0, Math.PI * 2);
-          ctx.fill();
-
-          ctx.save();
-          ctx.rotate(this.elapsed * 1.4);
-          ctx.strokeStyle = `rgba(125, 211, 252, ${(0.88 * shieldFade * pulse).toFixed(3)})`;
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          for (let v = 0; v < 6; v++) {
-            const a = (v * Math.PI * 2) / 6;
-            const vx = Math.cos(a) * shieldR;
-            const vy = Math.sin(a) * shieldR;
-            if (v === 0) ctx.moveTo(vx, vy);
-            else ctx.lineTo(vx, vy);
-          }
-          ctx.closePath();
-          ctx.stroke();
-
-          // Counter-rotating dashed inner shimmer ring
-          ctx.rotate(-this.elapsed * 3.1);
-          ctx.strokeStyle = `rgba(224, 242, 254, ${(0.72 * shieldFade).toFixed(3)})`;
-          ctx.lineWidth = 1.25;
-          ctx.setLineDash([6, 6]);
-          ctx.beginPath();
-          ctx.arc(0, 0, shieldR - 6, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.setLineDash([]);
-          ctx.restore();
-        }
-        if (p.evadeTimer > 0) {
-          ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
-          ctx.lineWidth = 2.4;
-          ctx.beginPath();
-          ctx.arc(0, 0, 30, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-        ctx.rotate(p.angle);
-        const barrelProgress = p.evadeTimer > 0 ? 1 - p.evadeTimer / 0.42 : 0;
-        renderPaperPlane(ctx, this.blueprint, {
-          scale: 0.92,
-          bank: p.bankAngle,
-          boosting: p.boosting || p.overchargeTimer > 0,
-          boostIntensity: p.boosting ? 1 : p.overchargeTimer > 0 ? 0.65 : 0,
-          showFoldLines: this.showFoldLines,
-          showShadow: true,
-          time: this.elapsed,
-          barrelRollProgress: barrelProgress
-        });
-        ctx.restore();
-      }
-    }
-
-    // Projectiles
-    for (const pr of this.projectiles) {
-      ctx.save();
-      ctx.translate(pr.x, pr.y);
-      ctx.rotate(pr.angle);
-      ctx.fillStyle = pr.color;
-      if (pr.kind === 'staple') {
-        ctx.fillRect(-7, -1.8, 14, 3.6);
-      } else if (pr.kind === 'homing') {
-        ctx.beginPath();
-        ctx.moveTo(8, 0);
-        ctx.lineTo(-6, -4);
-        ctx.lineTo(-3, 0);
-        ctx.lineTo(-6, 4);
-        ctx.closePath();
-        ctx.fill();
-      } else if (pr.kind === 'flak') {
-        ctx.fillRect(-4, -3, 8, 6);
-      } else if (pr.kind === 'enemy-dart') {
-        ctx.beginPath();
-        ctx.moveTo(7, 0);
-        ctx.lineTo(-5, -3.2);
-        ctx.lineTo(-5, 3.2);
-        ctx.closePath();
-        ctx.fill();
-      } else {
-        ctx.beginPath();
-        ctx.arc(0, 0, pr.radius, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-    }
-
-    // Particles (confetti, rings, scraps)
-    for (const pt of this.particles) {
-      const alpha = Math.max(0, pt.life / pt.maxLife);
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      if (pt.shape === 'ring') {
-        const radius = pt.size * (1.25 - alpha * 0.85);
-        ctx.strokeStyle = pt.color;
-        ctx.lineWidth = 3 * alpha;
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, Math.max(1, radius), 0, Math.PI * 2);
-        ctx.stroke();
-      } else if (pt.shape === 'smoke') {
-        ctx.fillStyle = pt.color;
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, pt.size * (1.3 - alpha * 0.4), 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        ctx.translate(pt.x, pt.y);
-        ctx.rotate(pt.angle);
-        ctx.fillStyle = pt.color;
-        if (pt.shape === 'confetti') {
-          ctx.fillRect(-pt.size * 0.6, -pt.size * 0.35, pt.size * 1.2, pt.size * 0.7);
-        } else {
-          ctx.beginPath();
-          ctx.moveTo(pt.size, 0);
-          ctx.lineTo(-pt.size * 0.6, pt.size * 0.6);
-          ctx.lineTo(-pt.size * 0.4, -pt.size * 0.6);
-          ctx.closePath();
-          ctx.fill();
-        }
-      }
-      ctx.restore();
-    }
-
-    // Floating combat texts
-    for (const ft of this.floatingTexts) {
-      const alpha = Math.max(0, ft.life / ft.maxLife);
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = ft.color;
-      ctx.font = `800 ${Math.round(14 * ft.scale)}px system-ui, -apple-system, sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.shadowColor = 'rgba(0,0,0,0.6)';
-      ctx.shadowBlur = 4;
-      ctx.fillText(ft.text, ft.x, ft.y);
-      ctx.restore();
-    }
-
-    // Mouse aim reticle
-    if (this.mouseAim && !this.paused && !this.gameOver) {
-      ctx.save();
-      ctx.translate(this.mousePos.x, this.mousePos.y);
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.arc(0, 0, 12, 0, Math.PI * 2);
-      ctx.moveTo(-18, 0);
-      ctx.lineTo(-7, 0);
-      ctx.moveTo(7, 0);
-      ctx.lineTo(18, 0);
-      ctx.moveTo(0, -18);
-      ctx.lineTo(0, -7);
-      ctx.moveTo(0, 7);
-      ctx.lineTo(0, 18);
-      ctx.stroke();
-      ctx.restore();
     }
 
     ctx.restore();
   }
 
+  private renderOrigamiClouds3D(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    camPos: Vec3,
+    camBasis: Basis3D,
+    fov: number
+  ): void {
+    const visibleClouds = this.clouds
+      .map((c) => ({ c, cam: worldToCamera(c.pos, camPos, camBasis) }))
+      .filter((item) => item.cam.z > 80 && item.cam.z < 5500)
+      .sort((a, b) => b.cam.z - a.cam.z);
+
+    ctx.save();
+    for (const { c, cam } of visibleClouds) {
+      const p = projectCameraPoint(cam, w, h, fov);
+      const r = c.scale * p.scale;
+      if (r < 6 || p.x < -r * 2.5 || p.x > w + r * 2.5 || p.y < -r * 2 || p.y > h + r * 2) continue;
+
+      const fade = clamp(1 - cam.z / 5500, 0.12, 0.85) * clamp((cam.z - 80) / 220, 0, 1);
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.globalAlpha = fade * 0.72;
+
+      // Crisp 3D faceted origami cumulus geometry (3 interlocking lit/shaded polygons)
+      ctx.beginPath();
+      ctx.moveTo(-r * 1.45, r * 0.2);
+      ctx.lineTo(-r * 0.55, -r * 0.65);
+      ctx.lineTo(r * 0.15, -r * 0.2);
+      ctx.lineTo(-r * 0.45, r * 0.35);
+      ctx.closePath();
+      ctx.fillStyle = '#f0f9ff';
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.55, -r * 0.65);
+      ctx.lineTo(r * 0.55, -r * 0.78);
+      ctx.lineTo(r * 0.9, -r * 0.05);
+      ctx.lineTo(r * 0.15, -r * 0.2);
+      ctx.closePath();
+      ctx.fillStyle = '#e0f2fe';
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(r * 0.55, -r * 0.78);
+      ctx.lineTo(r * 1.5, r * 0.16);
+      ctx.lineTo(r * 0.9, -r * 0.05);
+      ctx.closePath();
+      ctx.fillStyle = '#bae6fd';
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(-r * 1.45, r * 0.2);
+      ctx.lineTo(-r * 0.45, r * 0.35);
+      ctx.lineTo(r * 0.9, -r * 0.05);
+      ctx.lineTo(r * 1.5, r * 0.16);
+      ctx.lineTo(r * 0.78, r * 0.5);
+      ctx.lineTo(-r * 0.88, r * 0.48);
+      ctx.closePath();
+      ctx.fillStyle = '#7dd3fc';
+      ctx.fill();
+
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  private renderPolyline3D(
+    ctx: CanvasRenderingContext2D,
+    points: Vec3[],
+    camPos: Vec3,
+    camBasis: Basis3D,
+    w: number,
+    h: number,
+    fov: number,
+    color: string,
+    maxLineWidth: number
+  ): void {
+    if (points.length < 2) return;
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineCap = 'round';
+    for (let i = 1; i < points.length; i++) {
+      const ca = worldToCamera(points[i - 1]!, camPos, camBasis);
+      const cb = worldToCamera(points[i]!, camPos, camBasis);
+      const cl = clipSegmentToNearPlane(ca, cb, 2);
+      if (!cl) continue;
+      const pa = projectCameraPoint(cl[0], w, h, fov);
+      const pb = projectCameraPoint(cl[1], w, h, fov);
+      const t = i / points.length;
+      ctx.globalAlpha = t * 0.75;
+      ctx.lineWidth = Math.max(0.7, maxLineWidth * t);
+      ctx.beginPath();
+      ctx.moveTo(pa.x, pa.y);
+      ctx.lineTo(pb.x, pb.y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  private renderWorldEntities3D(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    camPos: Vec3,
+    camBasis: Basis3D,
+    fov: number
+  ): void {
+    // Sort enemies back-to-front by camera depth
+    const sortedEnemies = this.enemies
+      .map((e) => ({ e, depth: worldToCamera(e.pos, camPos, camBasis).z }))
+      .sort((a, b) => b.depth - a.depth);
+
+    for (const { e } of sortedEnemies) {
+      this.renderPolyline3D(ctx, e.trail, camPos, camBasis, w, h, fov, 'rgba(226, 232, 240, 0.34)', 1.8);
+      const eBasis = computeBasisFromEuler(e.yaw, e.pitch, e.roll);
+      renderPaperPlane3D(ctx, e.blueprint, e.pos, eBasis, camPos, camBasis, w, h, {
+        scale: e.scale,
+        wepActive: e.kind === 'ace-boss' || e.kind === 'interceptor',
+        throttle: 0.85,
+        showFoldLines: this.showFoldLines,
+        hitFlash: e.hitFlash,
+        time: this.elapsed,
+        fovRad: fov
+      });
+    }
+
+    // 3D Cannon Tracers & Flak
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (const pr of this.projectiles) {
+      const ca = worldToCamera(pr.prevPos, camPos, camBasis);
+      const cb = worldToCamera(pr.pos, camPos, camBasis);
+      const cl = clipSegmentToNearPlane(ca, cb, 2);
+      if (!cl) continue;
+      const pa = projectCameraPoint(cl[0], w, h, fov);
+      const pb = projectCameraPoint(cl[1], w, h, fov);
+      ctx.strokeStyle = pr.color;
+      ctx.lineWidth = clamp(pr.radius * pb.scale * 0.45, 1.5, 5);
+      ctx.beginPath();
+      ctx.moveTo(pa.x, pa.y);
+      ctx.lineTo(pb.x, pb.y);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Optic Laser Beams
+    for (const beam of this.laserBeams) {
+      const ca = worldToCamera(beam.start, camPos, camBasis);
+      const cb = worldToCamera(beam.end, camPos, camBasis);
+      const cl = clipSegmentToNearPlane(ca, cb, 2);
+      if (!cl) continue;
+      const pa = projectCameraPoint(cl[0], w, h, fov);
+      const pb = projectCameraPoint(cl[1], w, h, fov);
+      const alpha = beam.life / beam.maxLife;
+      ctx.save();
+      ctx.strokeStyle = beam.color;
+      ctx.globalAlpha = alpha * 0.85;
+      ctx.lineWidth = 7 * alpha;
+      ctx.beginPath();
+      ctx.moveTo(pa.x, pa.y);
+      ctx.lineTo(pb.x, pb.y);
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.4 * alpha;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Active Fox-2 & Enemy Homing Missiles with smoking contrails + glowing rocket exhaust
+    for (const m of this.activeMissiles) {
+      this.renderPolyline3D(
+        ctx,
+        m.trail,
+        camPos,
+        camBasis,
+        w,
+        h,
+        fov,
+        m.fromPlayer ? 'rgba(241, 245, 249, 0.72)' : 'rgba(254, 202, 202, 0.78)',
+        3.4
+      );
+      const proj = projectPoint3D(m.pos, camPos, camBasis, w, h, fov, 2);
+      if (proj.visible) {
+        const r = clamp(7 * proj.scale, 3.2, 11);
+        ctx.save();
+        ctx.fillStyle = m.fromPlayer ? '#fef08a' : '#ff4d5e';
+        ctx.shadowColor = '#f97316';
+        ctx.shadowBlur = 10;
+        ctx.beginPath();
+        ctx.arc(proj.x, proj.y, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // Bright Golden Countermeasure Flares!
+    for (const f of this.flareDecoys) {
+      const proj = projectPoint3D(f.pos, camPos, camBasis, w, h, fov, 2);
+      if (!proj.visible) continue;
+      const r = clamp(12 * proj.scale, 4, 16) * (0.5 + 0.5 * f.heatSignature);
+      ctx.save();
+      const grad = ctx.createRadialGradient(proj.x, proj.y, 1, proj.x, proj.y, r * 2.4);
+      grad.addColorStop(0, '#ffffff');
+      grad.addColorStop(0.35, '#fef08a');
+      grad.addColorStop(0.7, 'rgba(251, 146, 60, 0.65)');
+      grad.addColorStop(1, 'rgba(251, 146, 60, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(proj.x, proj.y, r * 2.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 3D Explosions, Smoke & Origami Confetti Scraps
+    for (const pt of this.particles) {
+      const proj = projectPoint3D(pt.pos, camPos, camBasis, w, h, fov, 2);
+      if (!proj.visible) continue;
+      const alpha = clamp(pt.life / pt.maxLife, 0, 1);
+      const r = clamp(pt.size * proj.scale, 1.5, 22);
+      ctx.save();
+      ctx.globalAlpha = pt.kind === 'smoke' ? alpha * 0.45 : alpha;
+      ctx.fillStyle = pt.color;
+      if (pt.kind === 'confetti') {
+        ctx.translate(proj.x, proj.y);
+        ctx.rotate(this.elapsed * 8 + pt.size);
+        ctx.fillRect(-r, -r * 0.55, r * 2, r * 1.1);
+      } else {
+        ctx.beginPath();
+        ctx.arc(proj.x, proj.y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  private renderTacticalHud(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    camPos: Vec3,
+    camBasis: Basis3D,
+    fov: number
+  ): void {
+    const planeBasis = computeBasisFromEuler(this.aircraft.yaw, this.aircraft.pitch, this.aircraft.roll);
+
+    // Project Boresight & Flight Path Vector onto screen
+    const boreWorld = add3(this.aircraft.pos, scale3(planeBasis.forward, 2500));
+    const boreP = projectPoint3D(boreWorld, camPos, camBasis, w, h, fov, 2);
+    const boresightScreen = boreP.visible ? { x: boreP.x, y: boreP.y } : { x: w * 0.5, y: h * 0.5 };
+
+    const velDir = normalize3(this.aircraft.vel);
+    const fpvWorld = add3(this.aircraft.pos, scale3(velDir, 2500));
+    const fpvP = projectPoint3D(fpvWorld, camPos, camBasis, w, h, fov, 2);
+
+    // Radar contacts for PPI scope
+    const radarContacts: RadarContact[] = this.enemies.map((e) =>
+      computeRadarContact(this.aircraft.pos, this.aircraft.yaw, e.id, e.pos, this.flightConfig.radarRangeM)
+    );
+
+    // Choose primary target (locked IR target, or closest forward bogie) for Gun Lead-Indicator Pip
+    let primaryTargetId: number | null = this.seekerTargetId;
+    if (primaryTargetId === null && this.enemies.length > 0) {
+      let bestScore = Infinity;
+      for (const e of this.enemies) {
+        if (e.kind === 'target-drone' && this.enemies.length > 1) continue;
+        const rel = sub3(e.pos, this.aircraft.pos);
+        const d = len3(rel);
+        const cosAng = dot3(planeBasis.forward, normalize3(rel));
+        const score = d * (1.8 - cosAng);
+        if (score < bestScore) {
+          bestScore = score;
+          primaryTargetId = e.id;
+        }
+      }
+    }
+
+    // Build target HUD brackets + Gun Lead-Indicator Pip
+    const targets: HudTargetScreenInfo[] = this.enemies.map((e) => {
+      const proj = projectPoint3D(e.pos, camPos, camBasis, w, h, fov, 4);
+      const camPt = worldToCamera(e.pos, camPos, camBasis);
+      const offscreenAngle = Math.atan2(-camPt.y, camPt.x);
+      const rangeM = dist3(this.aircraft.pos, e.pos);
+      const isLocked = e.id === this.seekerTargetId && this.seekerState === 'locked';
+      const isPrimary = e.id === primaryTargetId;
+
+      let leadScreenX: number | undefined;
+      let leadScreenY: number | undefined;
+      let leadVisible = false;
+
+      if (isPrimary || isLocked) {
+        const leadWorld = computeLeadInterceptPoint3D(
+          this.aircraft.pos,
+          this.aircraft.vel,
+          e.pos,
+          e.vel,
+          this.flightConfig.muzzleVelocityMs
+        );
+        const leadP = projectPoint3D(leadWorld, camPos, camBasis, w, h, fov, 4);
+        if (leadP.visible) {
+          leadScreenX = leadP.x;
+          leadScreenY = leadP.y;
+          leadVisible = true;
+        }
+      }
+
+      return {
+        id: e.id,
+        name: e.name,
+        kind: e.kind,
+        screenX: proj.x,
+        screenY: proj.y,
+        visible: proj.visible,
+        rangeM,
+        hpRatio: e.hp / Math.max(1, e.maxHp),
+        isLocked,
+        isPrimary,
+        leadScreenX,
+        leadScreenY,
+        leadVisible,
+        offscreenAngle
+      };
+    });
+
+    // Incoming enemy missiles for HUD warning diamonds & PPI scope
+    const incomingMissiles: HudIncomingMissileInfo[] = this.activeMissiles
+      .filter((m) => !m.fromPlayer && !m.spoofedTarget)
+      .map((m) => {
+        const proj = projectPoint3D(m.pos, camPos, camBasis, w, h, fov, 3);
+        const contact = computeRadarContact(this.aircraft.pos, this.aircraft.yaw, m.id, m.pos, this.flightConfig.radarRangeM);
+        return {
+          screenX: proj.x,
+          screenY: proj.y,
+          visible: proj.visible,
+          rangeM: dist3(this.aircraft.pos, m.pos),
+          relRadarX: contact.relX,
+          relRadarY: contact.relY
+        };
+      });
+
+    renderHud3D(ctx, {
+      width: w,
+      height: h,
+      time: this.elapsed,
+      cameraMode: this.cameraMode,
+      mouseAim: this.mouseAim,
+      mouseX: this.mousePos.x,
+      mouseY: this.mousePos.y,
+      aircraft: this.aircraft,
+      config: this.flightConfig,
+      weaponType: this.blueprint.weapon,
+      hp: this.hp,
+      maxHp: this.maxHp,
+      missiles: this.missiles,
+      maxMissiles: this.maxMissiles,
+      flares: this.flares,
+      maxFlares: this.maxFlares,
+      seekerState: this.seekerState,
+      seekerLockProgress: this.seekerLockProgress,
+      lockedTargetId: this.seekerState === 'locked' ? this.seekerTargetId : null,
+      radarContacts,
+      targets,
+      incomingMissiles,
+      fpvScreen: { x: fpvP.x, y: fpvP.y, visible: fpvP.visible },
+      boresightScreen,
+      callout: this.callout,
+      fovRad: fov
+    });
+  }
+
   private emitHud(): void {
-    const bossEntity = this.enemies.find((e) => e.kind === 'ace-boss') ?? null;
+    const boss = this.enemies.find((e) => e.kind === 'ace-boss') ?? null;
+    const hostileCount = this.enemies.filter((e) => e.kind !== 'target-drone').length;
+    const bannerAlpha =
+      this.waveBannerTimer > 2.0
+        ? (2.6 - this.waveBannerTimer) / 0.6
+        : this.waveBannerTimer < 0.6
+        ? this.waveBannerTimer / 0.6
+        : 1;
+
     this.callbacks.onHudUpdate({
-      hp: Math.ceil(this.player.hp),
-      maxHp: this.player.maxHp,
-      energy: Math.round(this.player.energy),
-      maxEnergy: this.player.maxEnergy,
+      hp: Math.ceil(this.hp),
+      maxHp: this.maxHp,
+      energy: Math.round(this.aircraft.afterburnerFuel),
+      maxEnergy: 100,
       score: this.score,
       wave: this.wave,
       kills: this.kills,
       combo: this.combo,
       comboTimer: this.comboTimer,
-      enemiesRemaining: this.enemies.filter((e) => e.kind !== 'target-drone').length,
-      evadeReadyRatio: Math.max(0, Math.min(1, 1 - this.player.evadeCooldown / 2.4)),
-      spreadShotTimer: this.player.spreadShotTimer,
-      overchargeTimer: this.player.overchargeTimer,
-      windAngle: this.windAngle,
-      windStrength: this.windStrength,
-      inThermal: this.inThermal,
-      boss: bossEntity
-        ? {
-            name: bossEntity.name,
-            hp: Math.max(0, Math.ceil(bossEntity.hp)),
-            maxHp: bossEntity.maxHp,
-            phase: bossEntity.bossPhase
-          }
-        : null,
-      waveBanner: this.waveBannerTimer > 0 ? this.waveBanner : '',
-      waveBannerAlpha: this.waveBannerTimer > 0 ? Math.min(1, this.waveBannerTimer / 0.6) : 0,
+      enemiesRemaining: hostileCount,
+      evadeReadyRatio: this.flares > 0 ? 1 : 0,
+      spreadShotTimer: 0,
+      overchargeTimer: this.aircraft.wepActive ? 1 : 0,
+      windAngle: this.aircraft.yaw,
+      windStrength: Math.round(this.aircraft.pos.y * METERS_TO_FEET),
+      inThermal: false,
+      boss: boss ? { name: boss.name, hp: Math.ceil(boss.hp), maxHp: boss.maxHp, phase: boss.bossPhase } : null,
+      waveBanner: this.waveBanner,
+      waveBannerAlpha: Math.max(0, Math.min(1, bannerAlpha)),
       paused: this.paused,
       gameOver: this.gameOver
     });

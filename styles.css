@@ -881,6 +881,41 @@ kbd {
   pointer-events: none;
 }
 
+.hud-top-3d .hud-cluster {
+  background: rgba(4, 18, 16, 0.72);
+  border-color: rgba(66, 255, 135, 0.32);
+}
+
+.hud-mission-pill {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 170px;
+}
+
+.hud-top-3d .hud-wave {
+  color: #42ff87;
+  font-weight: 700;
+}
+
+.hud-top-3d .hud-score {
+  font-size: 1.25rem;
+  color: #e2fbe9;
+}
+
+.hud-top-3d .hud-btn {
+  background: rgba(6, 28, 22, 0.78);
+  border-color: rgba(66, 255, 135, 0.32);
+  color: #dcfce7;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+}
+
+.hud-top-3d .hud-btn:hover {
+  border-color: #42ff87;
+  background: rgba(16, 62, 44, 0.85);
+}
+
 .hud-cluster {
   display: flex;
   align-items: center;

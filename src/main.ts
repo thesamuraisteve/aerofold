@@ -20,6 +20,7 @@ function bootstrap(): void {
   const mouseAimBtn = document.getElementById('btn-toggle-mouse')!;
   const arenaMuteBtn = document.getElementById('arena-btn-mute')!;
   const arenaMouseBtn = document.getElementById('arena-btn-mouse')!;
+  const arenaCamBtn = document.getElementById('arena-btn-cam');
 
   const syncSettingsUi = () => {
     const muteLabel = settings.muted ? '🔇 Audio Off' : '🔊 Audio On';
@@ -27,10 +28,10 @@ function bootstrap(): void {
     muteBtn.setAttribute('aria-pressed', String(!settings.muted));
     arenaMuteBtn.textContent = settings.muted ? '🔇' : '🔊';
     arenaMuteBtn.setAttribute('aria-pressed', String(!settings.muted));
-    const mouseLabel = settings.mouseAim ? '🖱 Mouse Aim: ON' : '⌨ Keyboard Aim';
+    const mouseLabel = settings.mouseAim ? '🖱 Mouse Aim: ON' : '⌨ Stick Aim';
     mouseAimBtn.textContent = mouseLabel;
     mouseAimBtn.setAttribute('aria-pressed', String(settings.mouseAim));
-    arenaMouseBtn.textContent = settings.mouseAim ? '🖱 Mouse' : '⌨ Keys';
+    arenaMouseBtn.textContent = settings.mouseAim ? '🖱 Mouse [V]' : '⌨ Stick [V]';
     arenaMouseBtn.setAttribute('aria-pressed', String(settings.mouseAim));
     sound.setMuted(settings.muted);
     arena.setOptions({ mouseAim: settings.mouseAim, showFoldLines: settings.showFoldLines });
@@ -41,6 +42,16 @@ function bootstrap(): void {
 
   const arena = new DogfightArena(arenaCanvas, sound, {
     onHudUpdate: (hud) => updateArenaHud(hud),
+    onCameraModeChange: (mode) => {
+      if (arenaCamBtn) {
+        arenaCamBtn.textContent = mode === 'cockpit' ? '🛩 Cockpit [C]' : '🎥 Chase [C]';
+      }
+    },
+    onMouseAimToggle: () => {
+      settings.mouseAim = !settings.mouseAim;
+      syncSettingsUi();
+      sound.playFoldClick();
+    },
     onGameOver: (res) => {
       recordScore({
         planeName: res.planeName,
@@ -110,6 +121,9 @@ function bootstrap(): void {
   arenaMuteBtn.addEventListener('click', toggleMute);
   mouseAimBtn.addEventListener('click', toggleMouseAim);
   arenaMouseBtn.addEventListener('click', toggleMouseAim);
+  arenaCamBtn?.addEventListener('click', () => {
+    arena.toggleCameraMode();
+  });
 
   // Arena controls
   document.getElementById('arena-btn-pause')?.addEventListener('click', () => {
