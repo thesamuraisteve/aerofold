@@ -12,7 +12,6 @@ export type ControlAction =
   | 'cycleMissile'
   | 'deployCountermeasures'
   | 'toggleCamera'
-  | 'toggleAimMode'
   | 'pause';
 
 export type ControlBindings = Record<ControlAction, string>;
@@ -37,8 +36,7 @@ export const CONTROL_ACTION_LIST: ControlActionMeta[] = [
   { action: 'launchMissile', label: 'Launch Air-to-Air Missile', category: 'Weapons & Countermeasures', description: 'Fire locked Fox-1/2/3 missile (also Right Click)' },
   { action: 'cycleMissile', label: 'Cycle Missile Type', category: 'Weapons & Countermeasures', description: 'Switch AIM-9X / AIM-120C / AIM-7M' },
   { action: 'deployCountermeasures', label: 'Deploy Flares & Chaff', category: 'Weapons & Countermeasures', description: 'Eject IR flares + radar chaff bundle' },
-  { action: 'toggleCamera', label: 'Switch Chase / Cockpit', category: 'View & Systems', description: 'Toggle 3D Chase Cam and DCS Glass Cockpit' },
-  { action: 'toggleAimMode', label: 'Switch Mouse / Stick Aim', category: 'View & Systems', description: 'Toggle War Thunder Mouse Aim vs Manual Stick' },
+  { action: 'toggleCamera', label: 'Switch Chase / Cockpit', category: 'View & Systems', description: 'Toggle 3D Chase Cam and First-Person Cockpit HUD' },
   { action: 'pause', label: 'Pause Sortie', category: 'View & Systems', description: 'Pause flight and open tactical menu' }
 ];
 
@@ -56,7 +54,6 @@ export const DEFAULT_CONTROL_BINDINGS: ControlBindings = {
   cycleMissile: 'KeyR',
   deployCountermeasures: 'KeyX',
   toggleCamera: 'KeyC',
-  toggleAimMode: 'KeyV',
   pause: 'KeyP'
 };
 

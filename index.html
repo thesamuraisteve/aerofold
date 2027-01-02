@@ -29,7 +29,6 @@
         </div>
         <div class="topbar-actions">
           <button id="btn-open-controls" type="button" class="ghost-btn">⚙ Controls</button>
-          <button id="btn-toggle-mouse" type="button" class="ghost-btn">🖱 WT Mouse Aim: ON</button>
           <button id="btn-toggle-mute" type="button" class="ghost-btn">🔊 Audio On</button>
           <button id="btn-launch-sortie" type="button" class="primary-launch-btn">
             LAUNCH SORTIE ▶
@@ -128,12 +127,12 @@
           <div class="card bottom-strip-grid">
             <div class="controls-guide">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-                <h3 style="margin:0;">3D Flight Controls (War Thunder / DCS)</h3>
+                <h3 style="margin:0;">3D Flight Controls</h3>
                 <button id="btn-guide-controls" type="button" class="mini-btn">Customize Keys</button>
               </div>
               <ul id="controls-guide-list">
-                <li><span class="ctrl-keys">Mouse · <kbd>V</kbd></span><span class="ctrl-action">War Thunder Mouse Aim · Stick Toggle</span></li>
-                <li><span class="ctrl-keys"><kbd>W</kbd>/<kbd>S</kbd> · <kbd>A</kbd>/<kbd>D</kbd></span><span class="ctrl-action">Manual Pitch · Roll Override</span></li>
+                <li><span class="ctrl-keys">Mouse</span><span class="ctrl-action">Smooth Mouse Flight Aiming</span></li>
+                <li><span class="ctrl-keys"><kbd>W</kbd>/<kbd>S</kbd> · <kbd>A</kbd>/<kbd>D</kbd></span><span class="ctrl-action">Independent Pitch · Roll Override</span></li>
                 <li><span class="ctrl-keys"><kbd>Shift</kbd>/<kbd>Ctrl</kbd> · <kbd>Q</kbd>/<kbd>E</kbd></span><span class="ctrl-action">Throttle/WEP · Rudder Yaw</span></li>
                 <li><span class="ctrl-keys"><kbd>Space</kbd>/LMB · <kbd>F</kbd>/RMB · <kbd>R</kbd></span><span class="ctrl-action">Cannon · AIM-9X/120C/7M · Cycle</span></li>
                 <li><span class="ctrl-keys"><kbd>X</kbd> Flare/Chaff · <kbd>C</kbd> Cam · <kbd>P</kbd> Pause</span><span class="ctrl-action">Countermeasures · Cockpit</span></li>
@@ -166,8 +165,7 @@
         </div>
 
         <div class="hud-cluster hud-right">
-          <button id="arena-btn-cam" type="button" class="hud-btn" title="Toggle 3D Chase Cam / DCS Cockpit [C]">🎥 Chase [C]</button>
-          <button id="arena-btn-mouse" type="button" class="hud-btn" title="Toggle War Thunder Mouse-Aim Virtual Instructor [V]">⌨ Stick [V]</button>
+          <button id="arena-btn-cam" type="button" class="hud-btn" title="Toggle 3D Chase Cam / Cockpit HUD [C]">🎥 Chase [C]</button>
           <button id="arena-btn-mute" type="button" class="hud-btn" title="Mute Audio [M]">🔊</button>
           <button id="arena-btn-pause" type="button" class="hud-btn" title="Pause Sortie [P]">⏸ Pause</button>
         </div>
@@ -215,23 +213,19 @@
       <div class="modal-card controls-modal-card">
         <div class="controls-modal-head">
           <div>
-            <span class="kicker">FLIGHT CONTROLS &amp; WAR THUNDER MOUSE AIM</span>
-            <h2>Customize Keybinds &amp; Aiming</h2>
+            <span class="kicker">FLIGHT CONTROLS &amp; MOUSE AIM</span>
+            <h2>Customize Keybinds &amp; Mouse Flight</h2>
           </div>
           <button id="btn-close-controls" type="button" class="ghost-btn">Done</button>
         </div>
 
         <div class="controls-mouse-bar">
           <label class="checkbox-chip">
-            <input id="ctrl-mouse-aim" type="checkbox" checked />
-            <span>War Thunder Mouse Aim (Virtual Instructor)</span>
-          </label>
-          <label class="checkbox-chip">
             <input id="ctrl-invert-y" type="checkbox" />
             <span>Invert Mouse Y-Axis</span>
           </label>
           <label class="sens-control">
-            <span>Sensitivity: <strong id="ctrl-sens-val">1.0x</strong></span>
+            <span>Mouse Sensitivity: <strong id="ctrl-sens-val">1.0x</strong></span>
             <input id="ctrl-mouse-sens" type="range" min="0.4" max="2.0" step="0.1" value="1.0" />
           </label>
         </div>

@@ -154,7 +154,7 @@ export function loadSettings(store: StorageLike | null = getDefaultStorage()): U
       : 1.0;
     return {
       muted: Boolean(parsed.muted),
-      mouseAim: parsed.mouseAim !== undefined ? Boolean(parsed.mouseAim) : true,
+      mouseAim: true,
       showFoldLines: parsed.showFoldLines !== undefined ? Boolean(parsed.showFoldLines) : true,
       mouseSensitivity: sens,
       invertMouseY: Boolean(parsed.invertMouseY),

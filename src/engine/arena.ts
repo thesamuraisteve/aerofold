@@ -362,7 +362,7 @@ export class DogfightArena {
     this.cameraMode = this.cameraMode === 'chase' ? 'cockpit' : 'chase';
     this.sound.playFoldClick();
     this.triggerCallout(
-      this.cameraMode === 'cockpit' ? 'DCS GLASS COCKPIT VIEW' : '3D CHASE CAMERA',
+      this.cameraMode === 'cockpit' ? 'COCKPIT HUD VIEW' : '3D CHASE CAMERA',
       '#42ff87',
       1.3
     );
@@ -530,8 +530,6 @@ export class DogfightArena {
       this.cycleSelectedMissile();
     } else if (matchesBinding(code, this.bindings.deployCountermeasures)) {
       this.tryPopFlares();
-    } else if (matchesBinding(code, this.bindings.toggleAimMode)) {
-      this.callbacks.onMouseAimToggle?.();
     }
   };
 
@@ -856,9 +854,8 @@ export class DogfightArena {
       return { camPos, camBasis: planeBasis };
     }
 
-    // War Thunder horizon-stabilized 3D Chase Camera (keeps horizon natural while jet banks in front of you!)
-    const chaseRollFactor = this.mouseAim ? 0.14 : 0.42;
-    const camBasis = computeBasisFromEuler(this.camYaw, this.camPitch, this.camRoll * chaseRollFactor);
+    // Horizon-stabilized 3D Chase Camera (keeps horizon natural while jet banks smoothly toward cursor)
+    const camBasis = computeBasisFromEuler(this.camYaw, this.camPitch, this.camRoll * 0.14);
     const trailDist = this.aircraft.wepActive ? 35 : 31;
     const liftHeight = 7.4;
     const camPos = add3(
@@ -934,33 +931,28 @@ export class DogfightArena {
     const wantsWep = keyThrottleUp && this.aircraft.throttle >= 0.96;
     const wantsFire = isActionPressed(this.keys, this.bindings, 'fireCannon') || this.mouseLeftDown;
 
-    let rollInput = (keyRollRight ? 1 : 0) - (keyRollLeft ? 1 : 0);
-    let pitchInput = (keyPitchUp ? 1 : 0) - (keyPitchDown ? 1 : 0);
-    let yawInput = (keyYawRight ? 1 : 0) - (keyYawLeft ? 1 : 0);
+    let manualRoll = (keyRollRight ? 1 : 0) - (keyRollLeft ? 1 : 0);
+    let manualPitch = (keyPitchUp ? 1 : 0) - (keyPitchDown ? 1 : 0);
+    let manualYaw = (keyYawRight ? 1 : 0) - (keyYawLeft ? 1 : 0);
     const throttleDelta = (keyThrottleUp ? 1 : 0) - (keyThrottleDown ? 1 : 0);
 
-    // War Thunder Mouse-Aim Virtual Instructor when enabled & no manual keyboard stick override
-    const manualStickActive = rollInput !== 0 || pitchInput !== 0;
-    if (this.mouseAim && !manualStickActive) {
-      const { camBasis } = this.getCameraTransform();
-      const focal = (this.height * 0.5) / Math.tan(this.currentFovRad * 0.5);
-      const nx = ((this.mousePos.x - this.width * 0.5) / focal) * this.mouseSensitivity;
-      const rawNy = -((this.mousePos.y - this.height * 0.5) / focal) * this.mouseSensitivity;
-      const ny = this.invertMouseY ? -rawNy : rawNy;
-      const desiredDir = normalize3(
-        add3(camBasis.forward, add3(scale3(camBasis.right, nx), scale3(camBasis.up, ny)))
-      );
-      const planeBasis = computeBasisFromEuler(this.aircraft.yaw, this.aircraft.pitch, this.aircraft.roll);
-      const instr = computeVirtualInstructorInputs(planeBasis, desiredDir, this.aircraft.roll, this.mouseSensitivity);
-      pitchInput = instr.pitchInput;
-      rollInput = instr.rollInput;
-      if (yawInput === 0) yawInput = instr.yawInput;
-    } else if (!manualStickActive && Math.abs(this.aircraft.roll) > 0.01) {
-      // Gentle self-centering roll stability assist only when flying level near 0 bank
-      if (Math.abs(this.aircraft.roll) < 0.12) {
-        rollInput = -this.aircraft.roll * 1.4;
-      }
-    }
+    // Unified Mouse Flight Instructor with independent per-axis keyboard override
+    // (Pressing roll never cancels mouse pitch/yaw, pressing pitch never cancels mouse roll/yaw,
+    //  and throttle/weapons/countermeasures never interrupt flight controls!)
+    const { camBasis } = this.getCameraTransform();
+    const focal = (this.height * 0.5) / Math.tan(this.currentFovRad * 0.5);
+    const nx = ((this.mousePos.x - this.width * 0.5) / focal) * this.mouseSensitivity;
+    const rawNy = -((this.mousePos.y - this.height * 0.5) / focal) * this.mouseSensitivity;
+    const ny = this.invertMouseY ? -rawNy : rawNy;
+    const desiredDir = normalize3(
+      add3(camBasis.forward, add3(scale3(camBasis.right, nx), scale3(camBasis.up, ny)))
+    );
+    const planeBasis = computeBasisFromEuler(this.aircraft.yaw, this.aircraft.pitch, this.aircraft.roll);
+    const instr = computeVirtualInstructorInputs(planeBasis, desiredDir, this.aircraft.roll, this.mouseSensitivity);
+
+    const pitchInput = manualPitch !== 0 ? manualPitch : instr.pitchInput;
+    const rollInput = manualRoll !== 0 ? manualRoll : instr.rollInput;
+    const yawInput = manualYaw !== 0 ? manualYaw : instr.yawInput;
 
     this.aircraft = stepAircraftFlight3D(
       this.aircraft,
