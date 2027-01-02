@@ -711,40 +711,50 @@ export function yawToHeadingDeg(yawRad: number): number {
 }
 
 /**
- * Computes War Thunder-style Virtual Instructor pitch & roll inputs to steer the nose toward a desired 3D world direction.
+ * Computes War Thunder-style Virtual Instructor pitch, roll & rudder inputs
+ * to smoothly fly the aircraft's nose crosshair onto a desired 3D aim direction.
+ * - Rolls wings into the turn so elevator lift pulls the nose directly onto the cursor
+ * - Levels wings cleanly when aligned with the mouse aim circle
+ * - Scales smoothly with mouseSensitivity
  */
 export function computeVirtualInstructorInputs(
   basis: Basis3D,
   desiredWorldDir: Vec3,
-  currentRoll: number
+  currentRoll: number,
+  sensitivity = 1.0
 ): { pitchInput: number; rollInput: number; yawInput: number } {
   const dir = normalize3(desiredWorldDir);
+  const gain = clamp(sensitivity, 0.4, 2.2);
   // Error expressed in aircraft local frame
   const errRight = dot3(dir, basis.right);
   const errUp = dot3(dir, basis.up);
   const errForward = dot3(dir, basis.forward);
 
-  // Horizontal error in unrolled frame for gentle bank-to-turn
   const angleOff = Math.acos(clamp(errForward, -1, 1));
 
-  // If aiming nearly straight ahead, gently level wings while fine-adjusting pitch & rudder
-  if (angleOff < 0.055) {
+  // Fine-aim zone: level wings smoothly and use crisp nose pitch + rudder to hold pip on target
+  if (angleOff < 0.065) {
     return {
-      pitchInput: clamp(errUp * 8.5, -1, 1),
-      rollInput: clamp(-currentRoll * 1.4 + errRight * 2.2, -1, 1),
-      yawInput: clamp(errRight * 4.5, -1, 1)
+      pitchInput: clamp(errUp * 10.5 * gain, -1, 1),
+      rollInput: clamp(-currentRoll * 1.9 + errRight * 2.6 * gain, -1, 1),
+      yawInput: clamp(errRight * 6.5 * gain, -1, 1)
     };
   }
 
-  // Desired bank angle rolls the aircraft's lift vector toward the target direction
+  // War Thunder Instructor bank-to-turn: compute desired roll toward horizontal target offset
   const worldHorizRight = normalize3({ x: basis.forward.z, y: 0, z: -basis.forward.x });
   const horizOffset = dot3(dir, worldHorizRight);
-  const targetBank = clamp(horizOffset * 2.35, -1.25, 1.25);
+  const vertOffset = dir.y - basis.forward.y;
+  // Steep high-G bank for wide turns, gentler bank for mild course corrections
+  const targetBank = clamp(horizOffset * (2.65 + Math.min(1.1, angleOff * 0.9)), -1.32, 1.32);
   const rollErr = wrapAngle(targetBank - currentRoll);
 
+  // Pull positive elevator proportional to alignment with the target direction in the banked lift plane
+  const liftPull = errUp * 4.4 * gain + (Math.abs(horizOffset) > 0.25 && vertOffset > -0.25 ? Math.abs(horizOffset) * 0.35 : 0);
+
   return {
-    pitchInput: clamp(errUp * 3.6, -1, 1),
-    rollInput: clamp(rollErr * 2.4, -1, 1),
-    yawInput: clamp(errRight * 1.5, -0.7, 0.7)
+    pitchInput: clamp(liftPull, -1, 1),
+    rollInput: clamp(rollErr * 2.85 * gain, -1, 1),
+    yawInput: clamp(errRight * 2.1 * gain, -0.85, 0.85)
   };
 }

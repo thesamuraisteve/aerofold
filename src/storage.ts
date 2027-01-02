@@ -1,4 +1,5 @@
 import { sanitizeBlueprint } from './aerodynamics.js';
+import { createDefaultControlBindings, sanitizeControlBindings } from './controls.js';
 import type { LeaderboardEntry, PlaneBlueprint, UserSettings } from './types.js';
 
 const KEYS = {
@@ -135,16 +136,29 @@ export function recordScore(
 }
 
 export function loadSettings(store: StorageLike | null = getDefaultStorage()): UserSettings {
-  const defaults: UserSettings = { muted: false, mouseAim: false, showFoldLines: true };
+  const defaults: UserSettings = {
+    muted: false,
+    mouseAim: true,
+    showFoldLines: true,
+    mouseSensitivity: 1.0,
+    invertMouseY: false,
+    bindings: createDefaultControlBindings()
+  };
   if (!store) return defaults;
   try {
     const raw = store.getItem(KEYS.SETTINGS);
     if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<UserSettings>;
+    const sens = typeof parsed.mouseSensitivity === 'number' && Number.isFinite(parsed.mouseSensitivity)
+      ? Math.max(0.4, Math.min(2.2, parsed.mouseSensitivity))
+      : 1.0;
     return {
       muted: Boolean(parsed.muted),
-      mouseAim: Boolean(parsed.mouseAim),
-      showFoldLines: parsed.showFoldLines !== undefined ? Boolean(parsed.showFoldLines) : true
+      mouseAim: parsed.mouseAim !== undefined ? Boolean(parsed.mouseAim) : true,
+      showFoldLines: parsed.showFoldLines !== undefined ? Boolean(parsed.showFoldLines) : true,
+      mouseSensitivity: sens,
+      invertMouseY: Boolean(parsed.invertMouseY),
+      bindings: sanitizeControlBindings(parsed.bindings)
     };
   } catch {
     return defaults;

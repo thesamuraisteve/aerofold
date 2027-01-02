@@ -696,6 +696,122 @@ function createDefaultBlueprint() {
   return { ...PRESET_BLUEPRINTS[0] };
 }
 
+// src/controls.ts
+var CONTROL_ACTION_LIST = [
+  { action: "pitchDown", label: "Pitch Nose Down", category: "Flight Surfaces", description: "Manual elevator override down" },
+  { action: "pitchUp", label: "Pitch Nose Up", category: "Flight Surfaces", description: "Manual elevator override up (pull Gs)" },
+  { action: "rollLeft", label: "Roll Left", category: "Flight Surfaces", description: "Bank left wing down (ailerons)" },
+  { action: "rollRight", label: "Roll Right", category: "Flight Surfaces", description: "Bank right wing down (ailerons)" },
+  { action: "yawLeft", label: "Rudder Left", category: "Flight Surfaces", description: "Yaw nose left" },
+  { action: "yawRight", label: "Rudder Right", category: "Flight Surfaces", description: "Yaw nose right" },
+  { action: "throttleUp", label: "Throttle Up / WEP", category: "Propulsion", description: "Increase thrust (hold at 100% for afterburner)" },
+  { action: "throttleDown", label: "Throttle Down / Airbrake", category: "Propulsion", description: "Reduce thrust to slow for tight turns" },
+  { action: "fireCannon", label: "Fire Nose Cannon", category: "Weapons & Countermeasures", description: "Primary gun (also Left Mouse Button)" },
+  { action: "launchMissile", label: "Launch Air-to-Air Missile", category: "Weapons & Countermeasures", description: "Fire locked Fox-1/2/3 missile (also Right Click)" },
+  { action: "cycleMissile", label: "Cycle Missile Type", category: "Weapons & Countermeasures", description: "Switch AIM-9X / AIM-120C / AIM-7M" },
+  { action: "deployCountermeasures", label: "Deploy Flares & Chaff", category: "Weapons & Countermeasures", description: "Eject IR flares + radar chaff bundle" },
+  { action: "toggleCamera", label: "Switch Chase / Cockpit", category: "View & Systems", description: "Toggle 3D Chase Cam and DCS Glass Cockpit" },
+  { action: "toggleAimMode", label: "Switch Mouse / Stick Aim", category: "View & Systems", description: "Toggle War Thunder Mouse Aim vs Manual Stick" },
+  { action: "pause", label: "Pause Sortie", category: "View & Systems", description: "Pause flight and open tactical menu" }
+];
+var DEFAULT_CONTROL_BINDINGS = {
+  pitchDown: "KeyW",
+  pitchUp: "KeyS",
+  rollLeft: "KeyA",
+  rollRight: "KeyD",
+  yawLeft: "KeyQ",
+  yawRight: "KeyE",
+  throttleUp: "ShiftLeft",
+  throttleDown: "ControlLeft",
+  fireCannon: "Space",
+  launchMissile: "KeyF",
+  cycleMissile: "KeyR",
+  deployCountermeasures: "KeyX",
+  toggleCamera: "KeyC",
+  toggleAimMode: "KeyV",
+  pause: "KeyP"
+};
+function createDefaultControlBindings() {
+  return { ...DEFAULT_CONTROL_BINDINGS };
+}
+function sanitizeControlBindings(raw) {
+  const base = createDefaultControlBindings();
+  if (!raw || typeof raw !== "object") return base;
+  const record = raw;
+  for (const key of Object.keys(base)) {
+    const val = record[key];
+    if (typeof val === "string" && val.trim().length > 0 && val.length <= 24) {
+      base[key] = val.trim();
+    }
+  }
+  return base;
+}
+function rebindControlAction(bindings, action, newCode) {
+  const next = { ...bindings };
+  const prevCode = bindings[action];
+  let swappedWith = null;
+  for (const other of Object.keys(next)) {
+    if (other !== action && next[other] === newCode) {
+      next[other] = prevCode;
+      swappedWith = other;
+      break;
+    }
+  }
+  next[action] = newCode;
+  return { bindings: next, swappedWith };
+}
+function formatKeyCodeLabel(code) {
+  if (!code) return "?";
+  if (code.startsWith("Key") && code.length === 4) return code.slice(3);
+  if (code.startsWith("Digit") && code.length === 6) return code.slice(5);
+  switch (code) {
+    case "Space":
+      return "SPACE";
+    case "ShiftLeft":
+    case "ShiftRight":
+      return "SHIFT";
+    case "ControlLeft":
+    case "ControlRight":
+      return "CTRL";
+    case "AltLeft":
+    case "AltRight":
+      return "ALT";
+    case "ArrowUp":
+      return "UP";
+    case "ArrowDown":
+      return "DOWN";
+    case "ArrowLeft":
+      return "LEFT";
+    case "ArrowRight":
+      return "RIGHT";
+    case "Tab":
+      return "TAB";
+    case "Backquote":
+      return "`";
+    case "BracketLeft":
+      return "[";
+    case "BracketRight":
+      return "]";
+    default:
+      return code.replace(/^Numpad/, "NUM ").toUpperCase();
+  }
+}
+function matchesBinding(code, bindingCode) {
+  if (code === bindingCode) return true;
+  if (bindingCode === "ShiftLeft" && code === "ShiftRight") return true;
+  if (bindingCode === "ControlLeft" && code === "ControlRight") return true;
+  if (bindingCode === "AltLeft" && code === "AltRight") return true;
+  return false;
+}
+function isActionPressed(keys, bindings, action) {
+  const code = bindings[action];
+  if (keys.has(code)) return true;
+  if (code === "ShiftLeft" && keys.has("ShiftRight")) return true;
+  if (code === "ControlLeft" && keys.has("ControlRight")) return true;
+  if (code === "AltLeft" && keys.has("AltRight")) return true;
+  return false;
+}
+
 // src/aerodynamics.ts
 var HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 function clamp(v, min, max) {
@@ -1344,28 +1460,443 @@ function yawToHeadingDeg(yawRad) {
   const deg = yawRad * 180 / Math.PI % 360;
   return (deg + 360) % 360;
 }
-function computeVirtualInstructorInputs(basis, desiredWorldDir, currentRoll) {
+function computeVirtualInstructorInputs(basis, desiredWorldDir, currentRoll, sensitivity = 1) {
   const dir = normalize3(desiredWorldDir);
+  const gain = clamp2(sensitivity, 0.4, 2.2);
   const errRight = dot3(dir, basis.right);
   const errUp = dot3(dir, basis.up);
   const errForward = dot3(dir, basis.forward);
   const angleOff = Math.acos(clamp2(errForward, -1, 1));
-  if (angleOff < 0.055) {
+  if (angleOff < 0.065) {
     return {
-      pitchInput: clamp2(errUp * 8.5, -1, 1),
-      rollInput: clamp2(-currentRoll * 1.4 + errRight * 2.2, -1, 1),
-      yawInput: clamp2(errRight * 4.5, -1, 1)
+      pitchInput: clamp2(errUp * 10.5 * gain, -1, 1),
+      rollInput: clamp2(-currentRoll * 1.9 + errRight * 2.6 * gain, -1, 1),
+      yawInput: clamp2(errRight * 6.5 * gain, -1, 1)
     };
   }
   const worldHorizRight = normalize3({ x: basis.forward.z, y: 0, z: -basis.forward.x });
   const horizOffset = dot3(dir, worldHorizRight);
-  const targetBank = clamp2(horizOffset * 2.35, -1.25, 1.25);
+  const vertOffset = dir.y - basis.forward.y;
+  const targetBank = clamp2(horizOffset * (2.65 + Math.min(1.1, angleOff * 0.9)), -1.32, 1.32);
   const rollErr = wrapAngle(targetBank - currentRoll);
+  const liftPull = errUp * 4.4 * gain + (Math.abs(horizOffset) > 0.25 && vertOffset > -0.25 ? Math.abs(horizOffset) * 0.35 : 0);
   return {
-    pitchInput: clamp2(errUp * 3.6, -1, 1),
-    rollInput: clamp2(rollErr * 2.4, -1, 1),
-    yawInput: clamp2(errRight * 1.5, -0.7, 0.7)
+    pitchInput: clamp2(liftPull, -1, 1),
+    rollInput: clamp2(rollErr * 2.85 * gain, -1, 1),
+    yawInput: clamp2(errRight * 2.1 * gain, -0.85, 0.85)
   };
+}
+
+// src/engine/missiles.ts
+var MISSILE_SPECS = {
+  aim9x: {
+    id: "aim9x",
+    code: "AIM-9X",
+    name: "AIM-9X Sidewinder",
+    foxCall: "FOX 2",
+    guidance: "ir",
+    guidanceLabel: "IR ALL-ASPECT",
+    maxRangeM: 3400,
+    noEscapeRangeM: 1850,
+    minRangeM: 180,
+    seekerConeDeg: 18,
+    lockTimeSec: 0.95,
+    boostDurationSec: 2.4,
+    boostAccelMs2: 340,
+    sustainDurationSec: 0,
+    sustainAccelMs2: 0,
+    maxSpeedMs: 850,
+    // ~Mach 2.5
+    minManeuverSpeedMs: 145,
+    dragCoeff: 22e-5,
+    maxLoadG: 35,
+    navGainN: 4.2,
+    proximityFuzeM: 22,
+    damage: 115,
+    flareSusceptibility: 0.95,
+    chaffSusceptibility: 0,
+    loftAngleRad: 0,
+    pitbullRangeM: 3400,
+    maxLifetimeSec: 9.5,
+    bodyLengthM: 3,
+    bodyColor: "#f1f5f9",
+    noseColor: "#1e293b",
+    finColor: "#334155",
+    smokeColor: "rgba(241, 245, 249, 0.72)",
+    flameColor: "#fb923c"
+  },
+  aim120c: {
+    id: "aim120c",
+    code: "AIM-120C",
+    name: "AIM-120C AMRAAM",
+    foxCall: "FOX 3",
+    guidance: "arh",
+    guidanceLabel: "ACTIVE RADAR (BVR)",
+    maxRangeM: 6400,
+    noEscapeRangeM: 3300,
+    minRangeM: 420,
+    seekerConeDeg: 14,
+    lockTimeSec: 1.25,
+    boostDurationSec: 2.1,
+    boostAccelMs2: 390,
+    sustainDurationSec: 4,
+    sustainAccelMs2: 115,
+    maxSpeedMs: 1220,
+    // ~Mach 3.6
+    minManeuverSpeedMs: 175,
+    dragCoeff: 14e-5,
+    maxLoadG: 30,
+    navGainN: 4.5,
+    proximityFuzeM: 26,
+    damage: 138,
+    flareSusceptibility: 0,
+    // Radar missile ignores thermal flares!
+    chaffSusceptibility: 0.65,
+    loftAngleRad: 0.24,
+    pitbullRangeM: 1800,
+    maxLifetimeSec: 14,
+    bodyLengthM: 3.7,
+    bodyColor: "#e2e8f0",
+    noseColor: "#f8fafc",
+    finColor: "#475569",
+    smokeColor: "rgba(226, 232, 240, 0.65)",
+    flameColor: "#fde047"
+  },
+  aim7m: {
+    id: "aim7m",
+    code: "AIM-7M",
+    name: "AIM-7M Sparrow",
+    foxCall: "FOX 1",
+    guidance: "sarh",
+    guidanceLabel: "SEMI-ACTIVE RADAR",
+    maxRangeM: 5200,
+    noEscapeRangeM: 2500,
+    minRangeM: 340,
+    seekerConeDeg: 12,
+    lockTimeSec: 1.15,
+    boostDurationSec: 2.6,
+    boostAccelMs2: 360,
+    sustainDurationSec: 2.8,
+    sustainAccelMs2: 95,
+    maxSpeedMs: 1120,
+    // ~Mach 3.3
+    minManeuverSpeedMs: 165,
+    dragCoeff: 17e-5,
+    maxLoadG: 22,
+    navGainN: 3.8,
+    proximityFuzeM: 25,
+    damage: 128,
+    flareSusceptibility: 0,
+    chaffSusceptibility: 0.85,
+    loftAngleRad: 0.14,
+    pitbullRangeM: 0,
+    maxLifetimeSec: 12,
+    bodyLengthM: 3.6,
+    bodyColor: "#cbd5e1",
+    noseColor: "#ffffff",
+    finColor: "#1e293b",
+    smokeColor: "rgba(248, 250, 252, 0.82)",
+    flameColor: "#f97316"
+  }
+};
+var MISSILE_ORDER = ["aim9x", "aim120c", "aim7m"];
+function createMissileLoadout(totalMissiles) {
+  const total = Math.max(4, totalMissiles);
+  const aim9x = Math.max(2, Math.ceil(total * 0.5));
+  const aim120c = Math.max(1, Math.floor(total * 0.34));
+  const aim7m = Math.max(1, total - aim9x - aim120c);
+  return { aim9x, aim120c, aim7m };
+}
+function createRealMissile3D(params) {
+  const spec = MISSILE_SPECS[params.archetype];
+  const dir = normalize3(params.launchDir);
+  const initialSpeed = Math.max(180, params.launcherSpeed + 45);
+  return {
+    id: params.id,
+    archetype: params.archetype,
+    fromPlayer: params.fromPlayer,
+    pos: { ...params.pos },
+    prevPos: { ...params.pos },
+    vel: scale3(dir, initialSpeed),
+    speed: initialSpeed,
+    age: 0,
+    maxLife: spec.maxLifetimeSec,
+    phase: "boost",
+    targetId: params.targetId,
+    spoofedTarget: null,
+    pitbullActive: spec.guidance === "ir",
+    damage: Math.round(spec.damage + (params.damageBonus ?? 0)),
+    currentG: 1,
+    trail: [{ pos: { ...params.pos }, burning: true }]
+  };
+}
+function evaluateChaffSpoof(missilePos, missileVel, targetPos, targetVel, chaffClouds, susceptibility) {
+  if (susceptibility <= 0 || chaffClouds.length === 0) return null;
+  const mDir = normalize3(missileVel);
+  const tSpeed = len3(targetVel);
+  const los = normalize3(sub3(targetPos, missilePos));
+  const aspectCos = tSpeed > 20 ? Math.abs(dot3(normalize3(targetVel), los)) : 1;
+  const notchBonus = 1 + (1 - aspectCos) * 0.85;
+  let best = null;
+  let bestScore = 0;
+  for (const c of chaffClouds) {
+    if (c.life <= 0) continue;
+    const toChaff = sub3(c.pos, missilePos);
+    const d = len3(toChaff);
+    if (d < 8 || d > 360) continue;
+    const cosAng = dot3(mDir, scale3(toChaff, 1 / d));
+    if (cosAng < 0.45) continue;
+    const score = c.rcsStrength * susceptibility * notchBonus * cosAng * (1 - d / 400);
+    if (score > bestScore) {
+      bestScore = score;
+      best = c.pos;
+    }
+  }
+  return bestScore >= 0.32 ? best : null;
+}
+function pointToSegmentDistance3D(a, b, p) {
+  const ab = sub3(b, a);
+  const abLenSq = dot3(ab, ab);
+  if (abLenSq < 1e-6) return dist3(a, p);
+  const t = clamp2(dot3(sub3(p, a), ab) / abLenSq, 0, 1);
+  const closest = add3(a, scale3(ab, t));
+  return dist3(closest, p);
+}
+function stepRealMissile3D(m, ctx, dt) {
+  const spec = MISSILE_SPECS[m.archetype];
+  const safeDt = clamp2(dt, 1e-3, 0.05);
+  m.age += safeDt;
+  if (m.age >= m.maxLife || m.pos.y < 8) {
+    return { detonated: false, expired: true, spoofedBy: null, wentPitbull: false };
+  }
+  const boostEnd = spec.boostDurationSec;
+  const sustainEnd = boostEnd + spec.sustainDurationSec;
+  let thrustAccel = 0;
+  if (m.age <= boostEnd) {
+    m.phase = "boost";
+    thrustAccel = spec.boostAccelMs2;
+  } else if (m.age <= sustainEnd) {
+    m.phase = "sustain";
+    thrustAccel = spec.sustainAccelMs2;
+  } else if (m.speed >= spec.minManeuverSpeedMs) {
+    m.phase = "coast";
+  } else {
+    m.phase = "ballistic";
+  }
+  let spoofedBy = null;
+  if (!m.spoofedTarget && ctx.targetPos && m.age > 0.25) {
+    if (spec.flareSusceptibility > 0 && ctx.flares.length > 0) {
+      const flarePos = evaluateMissileFlareSpoof(m.pos, m.vel, ctx.targetPos, ctx.flares, 260);
+      if (flarePos) {
+        m.spoofedTarget = { ...flarePos };
+        spoofedBy = "flare";
+      }
+    } else if (spec.chaffSusceptibility > 0 && ctx.chaff.length > 0 && ctx.targetVel) {
+      const chaffPos = evaluateChaffSpoof(
+        m.pos,
+        m.vel,
+        ctx.targetPos,
+        ctx.targetVel,
+        ctx.chaff,
+        spec.chaffSusceptibility
+      );
+      if (chaffPos) {
+        m.spoofedTarget = { ...chaffPos };
+        spoofedBy = "chaff";
+      }
+    }
+  }
+  let wentPitbull = false;
+  let trackPos = m.spoofedTarget;
+  let trackVel = vec3(0, 0, 0);
+  if (!trackPos && ctx.targetPos) {
+    const distToTgt = dist3(m.pos, ctx.targetPos);
+    if (spec.guidance === "arh" && !m.pitbullActive && distToTgt <= spec.pitbullRangeM) {
+      m.pitbullActive = true;
+      wentPitbull = true;
+    }
+    let hasGuidanceSignal = true;
+    if (spec.guidance === "sarh" && ctx.launcherForward && ctx.launcherPos) {
+      const toTgtFromLauncher = normalize3(sub3(ctx.targetPos, ctx.launcherPos));
+      if (dot3(ctx.launcherForward, toTgtFromLauncher) < Math.cos(65 * Math.PI / 180)) {
+        hasGuidanceSignal = false;
+      }
+    }
+    if (hasGuidanceSignal) {
+      const mDir = normalize3(m.vel);
+      const toTgtDir = normalize3(sub3(ctx.targetPos, m.pos));
+      if (dot3(mDir, toTgtDir) > Math.cos(72 * Math.PI / 180)) {
+        trackPos = ctx.targetPos;
+        trackVel = ctx.targetVel ?? vec3(0, 0, 0);
+      }
+    }
+  }
+  const curDir = normalize3(m.vel);
+  let lateralAccel = vec3(0, 0, 0);
+  if (trackPos && m.phase !== "ballistic") {
+    const rVec = sub3(trackPos, m.pos);
+    const rDist = len3(rVec);
+    if (rDist > 1) {
+      let effectiveTarget = trackPos;
+      if (spec.loftAngleRad > 0 && rDist > 1900 && !m.pitbullActive && m.age < sustainEnd + 1.2) {
+        effectiveTarget = {
+          x: trackPos.x,
+          y: trackPos.y + Math.min(850, rDist * Math.tan(spec.loftAngleRad) * 0.65),
+          z: trackPos.z
+        };
+      }
+      const relR = sub3(effectiveTarget, m.pos);
+      const relRSq = Math.max(1, dot3(relR, relR));
+      const relV = sub3(trackVel, m.vel);
+      const losOmega = scale3(cross3(relR, relV), 1 / relRSq);
+      const pnAccel = scale3(cross3(losOmega, m.vel), spec.navGainN);
+      const wantDir = normalize3(relR);
+      const perpErr = sub3(wantDir, scale3(curDir, dot3(wantDir, curDir)));
+      const combined = add3(pnAccel, scale3(perpErr, m.speed * 2.1));
+      const pureLat = sub3(combined, scale3(curDir, dot3(combined, curDir)));
+      const latMag = len3(pureLat);
+      const speedAuthority = clamp2((m.speed / Math.max(180, spec.maxSpeedMs * 0.55)) ** 1.4, 0.2, 1);
+      const maxAccelMs2 = spec.maxLoadG * GRAVITY_MS2 * speedAuthority;
+      if (latMag > 1e-4) {
+        const clampedMag = Math.min(latMag, maxAccelMs2);
+        lateralAccel = scale3(pureLat, clampedMag / latMag);
+        m.currentG = clampedMag / GRAVITY_MS2;
+      } else {
+        m.currentG = 1;
+      }
+    }
+  } else {
+    m.currentG = 1;
+  }
+  const altDensity = clamp2(1 - m.pos.y / 14e3, 0.45, 1);
+  const parasiticDrag = spec.dragCoeff * m.speed * m.speed * altDensity;
+  const inducedDrag = Math.max(0, m.currentG - 2) * 1.45;
+  const gravityAlong = -GRAVITY_MS2 * curDir.y;
+  const nextSpeed = clamp2(
+    m.speed + (thrustAccel - parasiticDrag - inducedDrag + gravityAlong) * safeDt,
+    60,
+    spec.maxSpeedMs
+  );
+  const gravDroop = m.phase === "ballistic" ? vec3(0, -GRAVITY_MS2, 0) : vec3(0, 0, 0);
+  const turnedVel = add3(add3(m.vel, scale3(lateralAccel, safeDt)), scale3(gravDroop, safeDt));
+  const nextDir = normalize3(turnedVel);
+  m.prevPos = { ...m.pos };
+  m.speed = nextSpeed;
+  m.vel = scale3(nextDir, nextSpeed);
+  m.pos = add3(m.pos, scale3(m.vel, safeDt));
+  const burning = m.phase === "boost" || m.phase === "sustain";
+  m.trail.push({ pos: { ...m.pos }, burning });
+  if (m.trail.length > 34) m.trail.shift();
+  let detonated = false;
+  if (!m.spoofedTarget && ctx.targetPos && m.age > 0.14) {
+    const cpa = pointToSegmentDistance3D(m.prevPos, m.pos, ctx.targetPos);
+    if (cpa <= spec.proximityFuzeM) {
+      detonated = true;
+    }
+  }
+  return { detonated, expired: false, spoofedBy, wentPitbull };
+}
+function evaluateMissileDlz(archetype, rangeM) {
+  const spec = MISSILE_SPECS[archetype];
+  return {
+    inMaxRange: rangeM <= spec.maxRangeM && rangeM >= spec.minRangeM,
+    inNoEscape: rangeM <= spec.noEscapeRangeM && rangeM >= spec.minRangeM,
+    tooClose: rangeM < spec.minRangeM,
+    normalizedBar: clamp2(1 - rangeM / spec.maxRangeM, 0, 1)
+  };
+}
+function renderRealMissile3D(ctx, m, camPos, camBasis, width, height, fovRad) {
+  const spec = MISSILE_SPECS[m.archetype];
+  if (m.trail.length >= 2) {
+    ctx.save();
+    ctx.lineCap = "round";
+    for (let i = 1; i < m.trail.length; i++) {
+      const a = m.trail[i - 1];
+      const b = m.trail[i];
+      const pa = projectPoint3D(a.pos, camPos, camBasis, width, height, fovRad);
+      const pb = projectPoint3D(b.pos, camPos, camBasis, width, height, fovRad);
+      if (!pa.visible || !pb.visible) continue;
+      const t = i / m.trail.length;
+      const smokeW = a.burning ? Math.max(1.5, Math.min(9, pa.scale * 2.2 * t)) : Math.max(0.8, pa.scale * 0.7 * t);
+      ctx.globalAlpha = a.burning ? t * 0.72 : t * 0.25;
+      ctx.strokeStyle = m.fromPlayer ? spec.smokeColor : "rgba(254, 202, 202, 0.75)";
+      ctx.lineWidth = smokeW;
+      ctx.beginPath();
+      ctx.moveTo(pa.x, pa.y);
+      ctx.lineTo(pb.x, pb.y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  const forward = normalize3(m.vel);
+  const upRef = Math.abs(forward.y) > 0.92 ? vec3(1, 0, 0) : vec3(0, 1, 0);
+  const right = normalize3(cross3(upRef, forward));
+  const up = normalize3(cross3(forward, right));
+  const centerProj = projectPoint3D(m.pos, camPos, camBasis, width, height, fovRad);
+  if (!centerProj.visible) return;
+  const visualScale = Math.max(1.8, Math.min(4.8, 1.8 + centerProj.z / 700));
+  const halfLen = spec.bodyLengthM * 0.5 * visualScale;
+  const finSpan = 0.72 * visualScale;
+  const noseTip = add3(m.pos, scale3(forward, halfLen * 1.25));
+  const noseBase = add3(m.pos, scale3(forward, halfLen * 0.72));
+  const tailPos = add3(m.pos, scale3(forward, -halfLen));
+  const canardPos = add3(m.pos, scale3(forward, halfLen * 0.35));
+  const pNose = projectPoint3D(noseTip, camPos, camBasis, width, height, fovRad);
+  const pNoseBase = projectPoint3D(noseBase, camPos, camBasis, width, height, fovRad);
+  const pTail = projectPoint3D(tailPos, camPos, camBasis, width, height, fovRad);
+  if (!pNose.visible || !pTail.visible) return;
+  const bodyPx = clamp2(centerProj.scale * 0.42 * visualScale, 2.2, 7.5);
+  ctx.save();
+  ctx.lineCap = "round";
+  const finPairs = [
+    [add3(tailPos, scale3(right, -finSpan)), add3(tailPos, scale3(right, finSpan))],
+    [add3(tailPos, scale3(up, -finSpan)), add3(tailPos, scale3(up, finSpan))],
+    [add3(canardPos, scale3(right, -finSpan * 0.6)), add3(canardPos, scale3(right, finSpan * 0.6))],
+    [add3(canardPos, scale3(up, -finSpan * 0.6)), add3(canardPos, scale3(up, finSpan * 0.6))]
+  ];
+  ctx.strokeStyle = spec.finColor;
+  ctx.lineWidth = Math.max(1.4, bodyPx * 0.55);
+  for (const [fa, fb] of finPairs) {
+    const pfa = projectPoint3D(fa, camPos, camBasis, width, height, fovRad);
+    const pfb = projectPoint3D(fb, camPos, camBasis, width, height, fovRad);
+    if (!pfa.visible || !pfb.visible) continue;
+    ctx.beginPath();
+    ctx.moveTo(pfa.x, pfa.y);
+    ctx.lineTo(pfb.x, pfb.y);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = m.fromPlayer ? spec.bodyColor : "#fca5a5";
+  ctx.lineWidth = bodyPx;
+  ctx.beginPath();
+  ctx.moveTo(pTail.x, pTail.y);
+  ctx.lineTo(pNoseBase.x, pNoseBase.y);
+  ctx.stroke();
+  ctx.strokeStyle = m.fromPlayer ? spec.noseColor : "#ef4444";
+  ctx.lineWidth = Math.max(1.8, bodyPx * 0.85);
+  ctx.beginPath();
+  ctx.moveTo(pNoseBase.x, pNoseBase.y);
+  ctx.lineTo(pNose.x, pNose.y);
+  ctx.stroke();
+  if (m.phase === "boost" || m.phase === "sustain") {
+    const flameLen = (m.phase === "boost" ? 1.35 : 0.72) * halfLen;
+    const flameTip = add3(tailPos, scale3(forward, -flameLen));
+    const pFlame = projectPoint3D(flameTip, camPos, camBasis, width, height, fovRad);
+    if (pFlame.visible) {
+      ctx.strokeStyle = m.fromPlayer ? spec.flameColor : "#ff4d5e";
+      ctx.lineWidth = Math.max(2.6, bodyPx * 1.45);
+      ctx.beginPath();
+      ctx.moveTo(pTail.x, pTail.y);
+      ctx.lineTo(pFlame.x, pFlame.y);
+      ctx.stroke();
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = Math.max(1.4, bodyPx * 0.65);
+      ctx.beginPath();
+      ctx.moveTo(pTail.x, pTail.y);
+      ctx.lineTo((pTail.x + pFlame.x) * 0.5, (pTail.y + pFlame.y) * 0.5);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
 }
 
 // src/renderer/hud3d.ts
@@ -1939,21 +2470,53 @@ function drawTargetSymbology(ctx, p) {
   ctx.restore();
 }
 function drawSeekerAndAimReticle(ctx, p) {
-  const { boresightScreen, seekerState, seekerLockProgress, missiles, mouseAim, mouseX, mouseY, time } = p;
+  const {
+    boresightScreen,
+    seekerState,
+    seekerLockProgress,
+    selectedMissile,
+    missileLoadout,
+    lockedTargetRangeM,
+    bindings,
+    mouseAim,
+    mouseX,
+    mouseY,
+    time
+  } = p;
   const bx = boresightScreen.x;
   const by = boresightScreen.y;
+  const spec = MISSILE_SPECS[selectedMissile];
+  const selectedAmmo = missileLoadout[selectedMissile] ?? 0;
+  const launchKey = formatKeyCodeLabel(bindings.launchMissile);
   ctx.save();
-  if (missiles > 0) {
-    const outerR = 64;
+  if (selectedAmmo > 0) {
+    const outerR = spec.guidance === "ir" ? 68 : spec.guidance === "arh" ? 58 : 52;
+    const dlz = lockedTargetRangeM !== null ? evaluateMissileDlz(selectedMissile, lockedTargetRangeM) : null;
     if (seekerState === "locked") {
-      const pulse = 1 + Math.sin(time * 18) * 0.05;
-      setHudStyle(ctx, HUD_RED, 2);
+      const pulse = 1 + Math.sin(time * 18) * 0.045;
+      const lockCol = dlz && !dlz.inMaxRange ? HUD_AMBER : HUD_RED;
+      setHudStyle(ctx, lockCol, 2);
       ctx.beginPath();
       ctx.arc(bx, by, outerR * 0.72 * pulse, 0, Math.PI * 2);
       ctx.stroke();
+      if (dlz && lockedTargetRangeM !== null) {
+        const barX = bx + outerR * 0.92;
+        const barH = 66;
+        const barY = by - barH * 0.5;
+        ctx.strokeStyle = HUD_GREEN_DIM;
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(barX, barY, 7, barH);
+        const rneRatio = clamp2(1 - spec.noEscapeRangeM / spec.maxRangeM, 0.2, 0.8);
+        ctx.fillStyle = "rgba(255, 77, 94, 0.35)";
+        ctx.fillRect(barX + 1, barY + barH * rneRatio, 5, barH * (1 - rneRatio) - 1);
+        const caretY = barY + barH * clamp2(lockedTargetRangeM / spec.maxRangeM, 0, 1);
+        ctx.fillStyle = dlz.inNoEscape ? HUD_RED : HUD_GREEN;
+        ctx.fillRect(barX - 4, caretY - 2, 15, 4);
+      }
       ctx.font = "800 10px ui-monospace, Consolas, monospace";
       ctx.textAlign = "center";
-      ctx.fillText("IR LOCK \xB7 FOX 2 [F]", bx, by + outerR * 0.72 + 16);
+      const cue = dlz?.inNoEscape ? `SHOOT \xB7 ${spec.code} ${spec.foxCall} [${launchKey}]` : `${spec.guidance.toUpperCase()} LOCK \xB7 ${spec.code} [${launchKey}]`;
+      ctx.fillText(cue, bx, by + outerR * 0.72 + 16);
     } else if (seekerState === "locking") {
       setHudStyle(ctx, HUD_AMBER, 1.6);
       ctx.setLineDash([6, 4]);
@@ -1963,11 +2526,17 @@ function drawSeekerAndAimReticle(ctx, p) {
       ctx.setLineDash([]);
       ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.arc(bx, by, outerR * (1 - seekerLockProgress * 0.25) - 5, -Math.PI * 0.5, -Math.PI * 0.5 + seekerLockProgress * Math.PI * 2);
+      ctx.arc(
+        bx,
+        by,
+        outerR * (1 - seekerLockProgress * 0.25) - 5,
+        -Math.PI * 0.5,
+        -Math.PI * 0.5 + seekerLockProgress * Math.PI * 2
+      );
       ctx.stroke();
       ctx.font = "700 10px ui-monospace, Consolas, monospace";
       ctx.textAlign = "center";
-      ctx.fillText(`SEEKING ${Math.round(seekerLockProgress * 100)}%`, bx, by + outerR + 12);
+      ctx.fillText(`${spec.code} SEEKING ${Math.round(seekerLockProgress * 100)}%`, bx, by + outerR + 12);
     } else {
       setHudStyle(ctx, HUD_GREEN_FAINT, 1.1);
       ctx.setLineDash([5, 7]);
@@ -1979,29 +2548,32 @@ function drawSeekerAndAimReticle(ctx, p) {
   }
   if (mouseAim) {
     ctx.save();
-    setHudStyle(ctx, "rgba(255, 255, 255, 0.45)", 1.1);
-    ctx.setLineDash([3, 5]);
+    const dist = Math.hypot(mouseX - bx, mouseY - by);
+    if (dist > 14) {
+      setHudStyle(ctx, "rgba(255, 255, 255, 0.42)", 1.15);
+      ctx.setLineDash([3, 5]);
+      ctx.beginPath();
+      ctx.moveTo(bx, by);
+      ctx.lineTo(mouseX, mouseY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    setHudStyle(ctx, "#ffffff", 1.75);
     ctx.beginPath();
-    ctx.moveTo(bx, by);
-    ctx.lineTo(mouseX, mouseY);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    setHudStyle(ctx, "#ffffff", 1.6);
-    ctx.beginPath();
-    ctx.arc(mouseX, mouseY, 17, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(mouseX - 23, mouseY);
-    ctx.lineTo(mouseX - 15, mouseY);
-    ctx.moveTo(mouseX + 15, mouseY);
-    ctx.lineTo(mouseX + 23, mouseY);
-    ctx.moveTo(mouseX, mouseY - 23);
-    ctx.lineTo(mouseX, mouseY - 15);
-    ctx.moveTo(mouseX, mouseY + 15);
-    ctx.lineTo(mouseX, mouseY + 23);
+    ctx.arc(mouseX, mouseY, 19, 0, Math.PI * 2);
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(mouseX, mouseY, 2, 0, Math.PI * 2);
+    ctx.moveTo(mouseX - 26, mouseY);
+    ctx.lineTo(mouseX - 16, mouseY);
+    ctx.moveTo(mouseX + 16, mouseY);
+    ctx.lineTo(mouseX + 26, mouseY);
+    ctx.moveTo(mouseX, mouseY - 26);
+    ctx.lineTo(mouseX, mouseY - 16);
+    ctx.moveTo(mouseX, mouseY + 16);
+    ctx.lineTo(mouseX, mouseY + 26);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(mouseX, mouseY, 2.2, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
@@ -2125,13 +2697,33 @@ function drawPpiRadarScope(ctx, p) {
   ctx.restore();
 }
 function drawWeaponsStatusPanel(ctx, p) {
-  const { height, weaponType, hp, maxHp, missiles, maxMissiles, flares, maxFlares, cameraMode, mouseAim } = p;
+  const {
+    height,
+    weaponType,
+    hp,
+    maxHp,
+    selectedMissile,
+    missileLoadout,
+    flares,
+    maxFlares,
+    cameraMode,
+    mouseAim,
+    bindings
+  } = p;
   const x = 22;
-  const panelW = 222;
-  const panelH = 128;
+  const panelW = 264;
+  const panelH = 148;
   const y = height - panelH - 22;
+  const spec = MISSILE_SPECS[selectedMissile];
+  const selAmmo = missileLoadout[selectedMissile] ?? 0;
+  const fireKey = formatKeyCodeLabel(bindings.fireCannon);
+  const mslKey = formatKeyCodeLabel(bindings.launchMissile);
+  const cycKey = formatKeyCodeLabel(bindings.cycleMissile);
+  const cmKey = formatKeyCodeLabel(bindings.deployCountermeasures);
+  const camKey = formatKeyCodeLabel(bindings.toggleCamera);
+  const aimKey = formatKeyCodeLabel(bindings.toggleAimMode);
   ctx.save();
-  ctx.fillStyle = "rgba(4, 18, 16, 0.72)";
+  ctx.fillStyle = "rgba(4, 18, 16, 0.76)";
   ctx.strokeStyle = HUD_GREEN_DIM;
   ctx.lineWidth = 1.3;
   ctx.fillRect(x, y, panelW, panelH);
@@ -2151,33 +2743,45 @@ function drawWeaponsStatusPanel(ctx, p) {
   ctx.fillRect(x + 10, y + 25, (panelW - 20) * hpPct, 7);
   ctx.textAlign = "left";
   setHudStyle(ctx, HUD_GREEN, 1);
-  ctx.fillText(`GUN: ${weaponShortLabel(weaponType)}`, x + 10, y + 41);
+  ctx.fillText(`GUN: ${weaponShortLabel(weaponType)}`, x + 10, y + 40);
   ctx.textAlign = "right";
-  ctx.fillText("[SPACE/LMB]", x + panelW - 10, y + 41);
+  ctx.fillText(`[${fireKey}/LMB]`, x + panelW - 10, y + 40);
   ctx.textAlign = "left";
-  const mCol = missiles > 0 ? HUD_AMBER : HUD_RED;
+  const mCol = selAmmo > 0 ? HUD_AMBER : HUD_RED;
   setHudStyle(ctx, mCol, 1);
-  ctx.fillText(`FOX-2 IR: ${missiles}/${maxMissiles}`, x + 10, y + 60);
+  ctx.fillText(`${spec.code} (${spec.foxCall}): ${selAmmo}`, x + 10, y + 59);
   ctx.textAlign = "right";
-  ctx.fillText("[F / RMB]", x + panelW - 10, y + 60);
-  for (let i = 0; i < Math.min(maxMissiles, 10); i++) {
-    const px = x + 12 + i * 14;
-    const py = y + 76;
-    ctx.fillStyle = i < missiles ? HUD_AMBER : "rgba(148, 163, 184, 0.25)";
-    ctx.fillRect(px, py, 9, 4);
+  ctx.fillText(`[${mslKey}/RMB]`, x + panelW - 10, y + 59);
+  ctx.font = "700 9.5px ui-monospace, Consolas, monospace";
+  let pillX = x + 10;
+  for (const id of MISSILE_ORDER) {
+    const s = MISSILE_SPECS[id];
+    const cnt = missileLoadout[id] ?? 0;
+    const isSel = id === selectedMissile;
+    const wPill = 76;
+    ctx.fillStyle = isSel ? "rgba(251, 191, 36, 0.22)" : "rgba(15, 23, 42, 0.65)";
+    ctx.strokeStyle = isSel ? HUD_AMBER : "rgba(148, 163, 184, 0.28)";
+    ctx.lineWidth = isSel ? 1.4 : 1;
+    ctx.fillRect(pillX, y + 76, wPill, 18);
+    ctx.strokeRect(pillX, y + 76, wPill, 18);
+    ctx.fillStyle = cnt > 0 ? isSel ? "#fde68a" : "#cbd5e1" : "#64748b";
+    ctx.textAlign = "center";
+    ctx.fillText(`${s.code.replace("AIM-", "")} x${cnt}`, pillX + wPill * 0.5, y + 81);
+    pillX += wPill + 7;
   }
+  ctx.font = "700 11px ui-monospace, Consolas, monospace";
   ctx.textAlign = "left";
   setHudStyle(ctx, flares > 0 ? "#fde047" : HUD_RED, 1);
-  ctx.fillText(`FLARES: ${flares}/${maxFlares}`, x + 10, y + 89);
+  ctx.fillText(`FLARE+CHAFF: ${flares}/${maxFlares}`, x + 10, y + 102);
   ctx.textAlign = "right";
-  ctx.fillText("[X]", x + panelW - 10, y + 89);
+  ctx.fillText(`[${cmKey}]`, x + panelW - 10, y + 102);
   ctx.textAlign = "left";
   setHudStyle(ctx, HUD_GREEN_DIM, 1);
-  ctx.font = "700 10px ui-monospace, Consolas, monospace";
+  ctx.font = "700 9.5px ui-monospace, Consolas, monospace";
   ctx.fillText(
-    `CAM:${cameraMode === "chase" ? "CHASE" : "COCKPIT"} [C] \xB7 ${mouseAim ? "MOUSE" : "STICK"} [V]`,
+    `CYCLE [${cycKey}] \xB7 CAM:${cameraMode === "chase" ? "CHASE" : "COCKPIT"} [${camKey}] \xB7 ${mouseAim ? "WT MOUSE" : "STICK"} [${aimKey}]`,
     x + 10,
-    y + 109
+    y + 124
   );
   ctx.restore();
 }
@@ -2202,7 +2806,8 @@ function drawWarningsAndCallouts(ctx, p, time) {
     warnY += 32;
   };
   if (incomingMissiles.length > 0 && flash) {
-    drawWarningBadge("\u26A0 MISSILE WARNING \u2014 POP FLARES [X] \u26A0", HUD_RED);
+    const cmKey = formatKeyCodeLabel(p.bindings.deployCountermeasures);
+    drawWarningBadge(`\u26A0 MISSILE WARNING \u2014 FLARE/CHAFF [${cmKey}] \u26A0`, HUD_RED);
   }
   if (aircraft.pullUpWarning && flash) {
     drawWarningBadge("PULL UP \xB7 TERRAIN", HUD_RED);
@@ -2696,6 +3301,8 @@ var DogfightArena = class {
     this.maxHp = 120;
     this.missiles = 6;
     this.maxMissiles = 6;
+    this.selectedMissile = "aim9x";
+    this.missileLoadout = createMissileLoadout(6);
     this.flares = 14;
     this.maxFlares = 14;
     this.flareCooldown = 0;
@@ -2714,6 +3321,7 @@ var DogfightArena = class {
     this.projectiles = [];
     this.activeMissiles = [];
     this.flareDecoys = [];
+    this.chaffClouds = [];
     this.particles = [];
     this.laserBeams = [];
     this.clouds = [];
@@ -2737,7 +3345,10 @@ var DogfightArena = class {
     this.running = false;
     this.paused = false;
     this.gameOver = false;
-    this.mouseAim = false;
+    this.mouseAim = true;
+    this.mouseSensitivity = 1;
+    this.invertMouseY = false;
+    this.bindings = createDefaultControlBindings();
     this.showFoldLines = true;
     this.keys = /* @__PURE__ */ new Set();
     this.mousePos = { x: 640, y: 360 };
@@ -2765,13 +3376,15 @@ var DogfightArena = class {
       }
       this.keys.add(code);
       if (this.paused || this.gameOver) return;
-      if (code === "KeyC") {
+      if (matchesBinding(code, this.bindings.toggleCamera)) {
         this.toggleCameraMode();
-      } else if (code === "KeyF") {
-        this.tryFireFox2Missile();
-      } else if (code === "KeyX") {
+      } else if (matchesBinding(code, this.bindings.launchMissile)) {
+        this.tryFireSelectedMissile();
+      } else if (matchesBinding(code, this.bindings.cycleMissile)) {
+        this.cycleSelectedMissile();
+      } else if (matchesBinding(code, this.bindings.deployCountermeasures)) {
         this.tryPopFlares();
-      } else if (code === "KeyV") {
+      } else if (matchesBinding(code, this.bindings.toggleAimMode)) {
         this.callbacks.onMouseAimToggle?.();
       }
     };
@@ -2788,7 +3401,7 @@ var DogfightArena = class {
       if (e.button === 0) this.mouseLeftDown = true;
       if (e.button === 2) {
         this.mouseRightDown = true;
-        this.tryFireFox2Missile();
+        this.tryFireSelectedMissile();
       }
     };
     this.handleMouseUp = (e) => {
@@ -2825,6 +3438,9 @@ var DogfightArena = class {
   setOptions(opts) {
     if (opts.mouseAim !== void 0) this.mouseAim = opts.mouseAim;
     if (opts.showFoldLines !== void 0) this.showFoldLines = opts.showFoldLines;
+    if (opts.mouseSensitivity !== void 0) this.mouseSensitivity = opts.mouseSensitivity;
+    if (opts.invertMouseY !== void 0) this.invertMouseY = opts.invertMouseY;
+    if (opts.bindings !== void 0) this.bindings = { ...opts.bindings };
   }
   getCameraMode() {
     return this.cameraMode;
@@ -2852,8 +3468,10 @@ var DogfightArena = class {
     this.currentFovRad = BASE_FOV_RAD;
     this.hp = this.flightConfig.maxHp;
     this.maxHp = this.flightConfig.maxHp;
-    this.missiles = this.flightConfig.missileCapacity;
-    this.maxMissiles = this.flightConfig.missileCapacity;
+    this.missileLoadout = createMissileLoadout(this.flightConfig.missileCapacity);
+    this.selectedMissile = "aim9x";
+    this.missiles = this.missileLoadout.aim9x + this.missileLoadout.aim120c + this.missileLoadout.aim7m;
+    this.maxMissiles = this.missiles;
     this.flares = this.flightConfig.flareCapacity;
     this.maxFlares = this.flightConfig.flareCapacity;
     this.flareCooldown = 0;
@@ -2868,6 +3486,7 @@ var DogfightArena = class {
     this.projectiles = [];
     this.activeMissiles = [];
     this.flareDecoys = [];
+    this.chaffClouds = [];
     this.particles = [];
     this.laserBeams = [];
     this.leftContrail = [];
@@ -3076,47 +3695,68 @@ var DogfightArena = class {
       trail: []
     });
   }
-  tryFireFox2Missile() {
-    if (this.missiles <= 0 || this.missileCooldown > 0) {
-      if (this.missiles <= 0) this.triggerCallout("WINCHESTER \u2014 NO FOX-2 MISSILES", "#fbbf24", 1.2);
+  cycleSelectedMissile() {
+    const curIdx = MISSILE_ORDER.indexOf(this.selectedMissile);
+    for (let step = 1; step <= MISSILE_ORDER.length; step++) {
+      const candidate = MISSILE_ORDER[(curIdx + step) % MISSILE_ORDER.length];
+      if ((this.missileLoadout[candidate] ?? 0) > 0 || step === MISSILE_ORDER.length) {
+        this.selectedMissile = candidate;
+        break;
+      }
+    }
+    this.seekerLockProgress = 0;
+    const spec = MISSILE_SPECS[this.selectedMissile];
+    this.sound.playFoldClick();
+    this.triggerCallout(
+      `SELECTED ${spec.code} (${spec.foxCall} \xB7 ${spec.guidanceLabel})`,
+      "#38bdf8",
+      1.35
+    );
+  }
+  tryFireSelectedMissile() {
+    if ((this.missileLoadout[this.selectedMissile] ?? 0) <= 0) {
+      const nextWithAmmo = MISSILE_ORDER.find((id) => (this.missileLoadout[id] ?? 0) > 0);
+      if (nextWithAmmo) this.selectedMissile = nextWithAmmo;
+    }
+    const spec = MISSILE_SPECS[this.selectedMissile];
+    const remaining = this.missileLoadout[this.selectedMissile] ?? 0;
+    if (remaining <= 0 || this.missileCooldown > 0) {
+      if (this.missiles <= 0) this.triggerCallout("WINCHESTER \u2014 NO MISSILES LEFT", "#fbbf24", 1.2);
       return;
     }
     const canFireLocked = this.seekerState === "locked" && this.seekerTargetId !== null;
     const canQuickFire = this.seekerLockProgress >= 0.55 && this.seekerTargetId !== null;
     if (!canFireLocked && !canQuickFire) {
-      this.triggerCallout("NO IR LOCK \u2014 KEEP BOGIE IN SEEKER", "#fbbf24", 1.25);
+      this.triggerCallout(`NO ${spec.guidance.toUpperCase()} LOCK \u2014 KEEP BOGIE IN SEEKER`, "#fbbf24", 1.25);
       return;
     }
     const basis = computeBasisFromEuler(this.aircraft.yaw, this.aircraft.pitch, this.aircraft.roll);
     const sideOffset = this.missiles % 2 === 0 ? -4.5 : 4.5;
     const spawnPos = add3(
       this.aircraft.pos,
-      add3(scale3(basis.right, sideOffset), scale3(basis.forward, 6))
+      add3(scale3(basis.right, sideOffset), add3(scale3(basis.forward, 6), scale3(basis.up, -1.2)))
     );
-    const launchSpeed = this.aircraft.speed + 260;
-    this.activeMissiles.push({
+    const missile = createRealMissile3D({
       id: this.nextId++,
+      archetype: this.selectedMissile,
       fromPlayer: true,
       pos: spawnPos,
-      vel: scale3(basis.forward, launchSpeed),
-      speed: Math.max(410, launchSpeed),
-      turnRateRad: 3.4,
+      launchDir: basis.forward,
+      launcherSpeed: this.aircraft.speed,
       targetId: this.seekerTargetId,
-      spoofedTarget: null,
-      damage: Math.round(92 + this.stats.firepower * 0.65),
-      life: 6.5,
-      maxLife: 6.5,
-      trail: [spawnPos]
+      damageBonus: Math.round(this.stats.firepower * 0.45)
     });
-    this.missiles--;
+    this.activeMissiles.push(missile);
+    this.missileLoadout[this.selectedMissile] = Math.max(0, remaining - 1);
+    this.missiles = this.missileLoadout.aim9x + this.missileLoadout.aim120c + this.missileLoadout.aim7m;
     this.missileCooldown = 0.65;
     this.screenShake = Math.max(this.screenShake, 5);
     this.sound.playFox2Launch();
-    this.triggerCallout("FOX 2! MISSILE AWAY", "#fbbf24", 1.5);
+    this.triggerCallout(`${spec.foxCall}! ${spec.code} AWAY`, "#fbbf24", 1.5);
   }
   tryPopFlares() {
     if (this.flares <= 0 || this.flareCooldown > 0) {
-      if (this.flares <= 0) this.triggerCallout("FLARES EMPTY", "#ff4d5e", 1.1);
+      if (this.flares <= 0) this.triggerCallout("COUNTERMEASURES EMPTY", "#ff4d5e", 1.1);
       return;
     }
     const basis = computeBasisFromEuler(this.aircraft.yaw, this.aircraft.pitch, this.aircraft.roll);
@@ -3136,11 +3776,18 @@ var DogfightArena = class {
         maxLife: 3.4,
         heatSignature: 0.96
       });
+      this.chaffClouds.push({
+        pos: add3(this.aircraft.pos, scale3(basis.forward, -8)),
+        vel: add3(scale3(this.aircraft.vel, 0.25), scale3(ejectionVel, 0.8)),
+        life: 4.2,
+        maxLife: 4.2,
+        rcsStrength: 0.92
+      });
     }
     this.flares--;
     this.flareCooldown = 0.45;
     this.sound.playFlarePop();
-    this.triggerCallout("FLARES DEPLOYED!", "#fde047", 1.1);
+    this.triggerCallout("FLARES + CHAFF DEPLOYED!", "#fde047", 1.1);
   }
   getCameraTransform() {
     const planeBasis = computeBasisFromEuler(this.aircraft.yaw, this.aircraft.pitch, this.aircraft.roll);
@@ -3151,7 +3798,8 @@ var DogfightArena = class {
       );
       return { camPos: camPos2, camBasis: planeBasis };
     }
-    const camBasis = computeBasisFromEuler(this.camYaw, this.camPitch, this.camRoll * 0.42);
+    const chaseRollFactor = this.mouseAim ? 0.14 : 0.42;
+    const camBasis = computeBasisFromEuler(this.camYaw, this.camPitch, this.camRoll * chaseRollFactor);
     const trailDist = this.aircraft.wepActive ? 35 : 31;
     const liftHeight = 7.4;
     const camPos = add3(
@@ -3192,9 +3840,12 @@ var DogfightArena = class {
       if (this.waveClearDelay <= 0) {
         this.waveClearDelay = 2.4;
         this.sound.playWaveClear();
-        this.triggerCallout(`WAVE ${this.wave} CLEAR! REARMED +2 FOX-2`, "#42ff87", 2.2);
+        this.triggerCallout(`WAVE ${this.wave} CLEAR! REARMED +2 MISSILES`, "#42ff87", 2.2);
         this.hp = Math.min(this.maxHp, this.hp + Math.round(this.maxHp * 0.18));
-        this.missiles = Math.min(this.maxMissiles, this.missiles + 2);
+        this.missileLoadout.aim9x += 1;
+        this.missileLoadout.aim120c += 1;
+        this.missiles = this.missileLoadout.aim9x + this.missileLoadout.aim120c + this.missileLoadout.aim7m;
+        this.maxMissiles = Math.max(this.maxMissiles, this.missiles);
         this.flares = Math.min(this.maxFlares, this.flares + 4);
       } else {
         this.waveClearDelay -= dt;
@@ -3205,16 +3856,16 @@ var DogfightArena = class {
     }
   }
   updatePlayerFlight(dt) {
-    const keyRollLeft = this.keys.has("KeyA") || this.keys.has("ArrowLeft");
-    const keyRollRight = this.keys.has("KeyD") || this.keys.has("ArrowRight");
-    const keyPitchUp = this.keys.has("ArrowUp");
-    const keyPitchDown = this.keys.has("ArrowDown");
-    const keyYawLeft = this.keys.has("KeyQ");
-    const keyYawRight = this.keys.has("KeyE");
-    const keyThrottleUp = this.keys.has("KeyW");
-    const keyThrottleDown = this.keys.has("KeyS");
-    const wantsWep = this.keys.has("ShiftLeft") || this.keys.has("ShiftRight") || keyThrottleUp && this.aircraft.throttle >= 0.99;
-    const wantsFire = this.keys.has("Space") || this.mouseLeftDown;
+    const keyRollLeft = isActionPressed(this.keys, this.bindings, "rollLeft") || this.keys.has("ArrowLeft");
+    const keyRollRight = isActionPressed(this.keys, this.bindings, "rollRight") || this.keys.has("ArrowRight");
+    const keyPitchUp = isActionPressed(this.keys, this.bindings, "pitchUp") || this.keys.has("ArrowDown");
+    const keyPitchDown = isActionPressed(this.keys, this.bindings, "pitchDown") || this.keys.has("ArrowUp");
+    const keyYawLeft = isActionPressed(this.keys, this.bindings, "yawLeft");
+    const keyYawRight = isActionPressed(this.keys, this.bindings, "yawRight");
+    const keyThrottleUp = isActionPressed(this.keys, this.bindings, "throttleUp");
+    const keyThrottleDown = isActionPressed(this.keys, this.bindings, "throttleDown");
+    const wantsWep = keyThrottleUp && this.aircraft.throttle >= 0.96;
+    const wantsFire = isActionPressed(this.keys, this.bindings, "fireCannon") || this.mouseLeftDown;
     let rollInput = (keyRollRight ? 1 : 0) - (keyRollLeft ? 1 : 0);
     let pitchInput = (keyPitchUp ? 1 : 0) - (keyPitchDown ? 1 : 0);
     let yawInput = (keyYawRight ? 1 : 0) - (keyYawLeft ? 1 : 0);
@@ -3223,13 +3874,14 @@ var DogfightArena = class {
     if (this.mouseAim && !manualStickActive) {
       const { camBasis } = this.getCameraTransform();
       const focal = this.height * 0.5 / Math.tan(this.currentFovRad * 0.5);
-      const nx = (this.mousePos.x - this.width * 0.5) / focal;
-      const ny = -(this.mousePos.y - this.height * 0.5) / focal;
+      const nx = (this.mousePos.x - this.width * 0.5) / focal * this.mouseSensitivity;
+      const rawNy = -((this.mousePos.y - this.height * 0.5) / focal) * this.mouseSensitivity;
+      const ny = this.invertMouseY ? -rawNy : rawNy;
       const desiredDir = normalize3(
         add3(camBasis.forward, add3(scale3(camBasis.right, nx), scale3(camBasis.up, ny)))
       );
       const planeBasis = computeBasisFromEuler(this.aircraft.yaw, this.aircraft.pitch, this.aircraft.roll);
-      const instr = computeVirtualInstructorInputs(planeBasis, desiredDir, this.aircraft.roll);
+      const instr = computeVirtualInstructorInputs(planeBasis, desiredDir, this.aircraft.roll, this.mouseSensitivity);
       pitchInput = instr.pitchInput;
       rollInput = instr.rollInput;
       if (yawInput === 0) yawInput = instr.yawInput;
@@ -3386,6 +4038,8 @@ var DogfightArena = class {
   updateSeeker(dt) {
     const basis = computeBasisFromEuler(this.aircraft.yaw, this.aircraft.pitch, this.aircraft.roll);
     const prevState = this.seekerState;
+    const spec = MISSILE_SPECS[this.selectedMissile];
+    const selAmmo = this.missileLoadout[this.selectedMissile] ?? 0;
     const candidates = this.enemies.map((e) => ({ id: e.id, pos: e.pos }));
     const res = updateSeekerLock(
       this.aircraft.pos,
@@ -3394,17 +4048,22 @@ var DogfightArena = class {
       this.seekerTargetId,
       this.seekerLockProgress,
       dt,
-      this.flightConfig.seekerRangeM,
-      13.5 * Math.PI / 180,
-      1.05
+      Math.max(this.flightConfig.seekerRangeM, spec.maxRangeM),
+      spec.seekerConeDeg * Math.PI / 180,
+      spec.lockTimeSec
     );
     this.seekerTargetId = res.targetId;
     this.seekerLockProgress = res.lockProgress;
-    this.seekerState = this.missiles > 0 ? res.state : "idle";
+    this.seekerState = selAmmo > 0 ? res.state : "idle";
     if (prevState !== "locked" && this.seekerState === "locked") {
-      this.triggerCallout("IR LOCK \u2014 FOX 2 READY [F]", "#ff4d5e", 1.1);
+      const mslKey = formatKeyCodeLabel(this.bindings.launchMissile);
+      this.triggerCallout(`${spec.guidance.toUpperCase()} LOCK \u2014 ${spec.code} ${spec.foxCall} [${mslKey}]`, "#ff4d5e", 1.1);
     }
-    this.sound.updateSeekerTone(this.seekerState, this.seekerLockProgress, this.missiles > 0 && !this.paused && !this.gameOver);
+    this.sound.updateSeekerTone(
+      this.seekerState,
+      this.seekerLockProgress,
+      selAmmo > 0 && !this.paused && !this.gameOver
+    );
   }
   updateEnemies(dt) {
     for (let i = this.enemies.length - 1; i >= 0; i--) {
@@ -3488,27 +4147,26 @@ var DogfightArena = class {
           });
         }
       }
-      if (e.missileTimer <= 0 && dist < 2100 && dist > 380 && this.invulnTimer <= 0) {
+      if (e.missileTimer <= 0 && dist < 2400 && dist > 380 && this.invulnTimer <= 0) {
         const align = dot3(eBasis.forward, normalize3(toPlayer));
         if (align > 0.72) {
           e.missileTimer = e.kind === "ace-boss" ? 7.5 : 12.5;
+          const enemyArchetype = e.kind === "ace-boss" ? "aim120c" : "aim9x";
           const mPos = add3(e.pos, scale3(eBasis.forward, 12));
-          this.activeMissiles.push({
+          const mObj = createRealMissile3D({
             id: this.nextId++,
+            archetype: enemyArchetype,
             fromPlayer: false,
             pos: mPos,
-            vel: scale3(normalize3(toPlayer), 275),
-            speed: 285,
-            turnRateRad: 1.55,
-            targetId: null,
-            spoofedTarget: null,
-            damage: e.kind === "ace-boss" ? 28 : 22,
-            life: 7.2,
-            maxLife: 7.2,
-            trail: [mPos]
+            launchDir: normalize3(toPlayer),
+            launcherSpeed: e.speed,
+            targetId: null
           });
+          mObj.damage = e.kind === "ace-boss" ? 28 : 22;
+          this.activeMissiles.push(mObj);
           this.sound.playMissileWarningBeep();
-          this.triggerCallout("WARNING: ENEMY FOX-2 LAUNCHED!", "#ff4d5e", 1.7);
+          const eSpec = MISSILE_SPECS[enemyArchetype];
+          this.triggerCallout(`WARNING: ENEMY ${eSpec.code} (${eSpec.foxCall}) LAUNCHED!`, "#ff4d5e", 1.7);
         }
       }
     }
@@ -3559,74 +4217,74 @@ var DogfightArena = class {
   }
   updateMissiles(dt) {
     let incomingCount = 0;
+    const playerBasis = computeBasisFromEuler(this.aircraft.yaw, this.aircraft.pitch, this.aircraft.roll);
     for (let i = this.activeMissiles.length - 1; i >= 0; i--) {
       const m = this.activeMissiles[i];
-      m.life -= dt;
-      if (m.life <= 0) {
+      const targetEnemy = m.fromPlayer ? this.enemies.find((e) => e.id === m.targetId) ?? null : null;
+      if (!m.fromPlayer && !m.spoofedTarget) {
+        incomingCount++;
+      }
+      const stepRes = stepRealMissile3D(
+        m,
+        {
+          targetPos: m.fromPlayer ? targetEnemy ? targetEnemy.pos : null : this.aircraft.pos,
+          targetVel: m.fromPlayer ? targetEnemy ? targetEnemy.vel : null : this.aircraft.vel,
+          launcherForward: m.fromPlayer ? playerBasis.forward : void 0,
+          launcherPos: m.fromPlayer ? this.aircraft.pos : void 0,
+          flares: m.fromPlayer ? [] : this.flareDecoys,
+          chaff: m.fromPlayer ? [] : this.chaffClouds
+        },
+        dt
+      );
+      if (stepRes.spoofedBy) {
+        this.triggerCallout(
+          stepRes.spoofedBy === "chaff" ? "CHAFF SPOOFED! RADAR MISSILE EVADED" : "FLARE SPOOFED! IR MISSILE EVADED",
+          "#42ff87",
+          1.6
+        );
+        this.sound.playPickup();
+      } else if (stepRes.wentPitbull && m.fromPlayer) {
+        this.triggerCallout("AMRAAM PITBULL \u2014 ACTIVE TERMINAL", "#38bdf8", 1.2);
+      }
+      if (stepRes.expired) {
         this.spawnExplosion3D(m.pos, 14, "#fde047");
         this.activeMissiles.splice(i, 1);
         continue;
       }
-      if (!m.fromPlayer && !m.spoofedTarget) {
-        incomingCount++;
-        const decoyPos = evaluateMissileFlareSpoof(m.pos, m.vel, this.aircraft.pos, this.flareDecoys);
-        if (decoyPos) {
-          m.spoofedTarget = { ...decoyPos };
-          this.triggerCallout("FLARE SPOOFED! MISSILE EVADED", "#42ff87", 1.6);
-          this.sound.playPickup();
-        }
-      }
-      let aimPos = m.spoofedTarget;
-      if (!aimPos) {
-        if (m.fromPlayer) {
-          const target = this.enemies.find((e) => e.id === m.targetId);
-          aimPos = target ? target.pos : null;
-        } else {
-          aimPos = this.aircraft.pos;
-        }
-      }
-      if (aimPos) {
-        const curDir = normalize3(m.vel);
-        const wantDir = normalize3(sub3(aimPos, m.pos));
-        const maxBlend = clamp2(m.turnRateRad * dt, 0, 1);
-        const newDir = normalize3(add3(scale3(curDir, 1 - maxBlend * 0.65), scale3(wantDir, maxBlend)));
-        m.vel = scale3(newDir, m.speed);
-      }
-      m.pos = add3(m.pos, scale3(m.vel, dt));
-      m.trail.push({ ...m.pos });
-      if (m.trail.length > 26) m.trail.shift();
-      if (Math.random() < 0.6) {
+      if ((m.phase === "boost" || m.phase === "sustain") && Math.random() < 0.72) {
         this.particles.push({
           pos: { ...m.pos },
-          vel: { x: (Math.random() - 0.5) * 8, y: (Math.random() - 0.5) * 8, z: (Math.random() - 0.5) * 8 },
-          size: 7,
-          life: 0.75,
-          maxLife: 0.75,
+          vel: { x: (Math.random() - 0.5) * 9, y: (Math.random() - 0.5) * 9, z: (Math.random() - 0.5) * 9 },
+          size: m.phase === "boost" ? 8.5 : 5.5,
+          life: 0.85,
+          maxLife: 0.85,
           color: m.fromPlayer ? "#e2e8f0" : "#fca5a5",
           kind: "smoke"
         });
       }
       if (m.fromPlayer) {
-        let detonated = false;
-        for (let j = this.enemies.length - 1; j >= 0; j--) {
-          const e = this.enemies[j];
-          if (dist3(m.pos, e.pos) <= e.radius + 24) {
-            this.damageEnemy(e, m.damage);
-            this.spawnExplosion3D(m.pos, 26, "#fb923c");
-            detonated = true;
-            break;
+        let hitEnemy = stepRes.detonated ? targetEnemy : null;
+        if (!hitEnemy) {
+          const prox = MISSILE_SPECS[m.archetype].proximityFuzeM;
+          for (const e of this.enemies) {
+            if (dist3(m.pos, e.pos) <= e.radius + prox) {
+              hitEnemy = e;
+              break;
+            }
           }
         }
-        if (detonated) {
+        if (hitEnemy) {
+          this.damageEnemy(hitEnemy, m.damage);
+          this.spawnExplosion3D(m.pos, 28, "#fb923c");
           this.activeMissiles.splice(i, 1);
         }
       } else {
         if (m.spoofedTarget) {
-          if (dist3(m.pos, m.spoofedTarget) < 28) {
+          if (dist3(m.pos, m.spoofedTarget) < 30) {
             this.spawnExplosion3D(m.pos, 18, "#fde047");
             this.activeMissiles.splice(i, 1);
           }
-        } else if (dist3(m.pos, this.aircraft.pos) <= this.flightConfig.hitboxRadiusM + 14) {
+        } else if (stepRes.detonated || dist3(m.pos, this.aircraft.pos) <= this.flightConfig.hitboxRadiusM + 14) {
           this.damagePlayer(m.damage);
           this.spawnExplosion3D(m.pos, 22, "#ff4d5e");
           this.activeMissiles.splice(i, 1);
@@ -3660,6 +4318,18 @@ var DogfightArena = class {
           kind: "smoke"
         });
       }
+    }
+    for (let i = this.chaffClouds.length - 1; i >= 0; i--) {
+      const c = this.chaffClouds[i];
+      c.life -= dt;
+      if (c.life <= 0) {
+        this.chaffClouds.splice(i, 1);
+        continue;
+      }
+      c.vel.y -= 4 * dt;
+      c.vel = scale3(c.vel, Math.max(0.75, 1 - dt * 1.4));
+      c.pos = add3(c.pos, scale3(c.vel, dt));
+      c.rcsStrength = clamp2(c.life / c.maxLife, 0, 1);
     }
   }
   updateParticles(dt) {
@@ -4061,29 +4731,23 @@ var DogfightArena = class {
       ctx.restore();
     }
     for (const m of this.activeMissiles) {
-      this.renderPolyline3D(
-        ctx,
-        m.trail,
-        camPos,
-        camBasis,
-        w,
-        h,
-        fov,
-        m.fromPlayer ? "rgba(241, 245, 249, 0.72)" : "rgba(254, 202, 202, 0.78)",
-        3.4
-      );
-      const proj = projectPoint3D(m.pos, camPos, camBasis, w, h, fov, 2);
-      if (proj.visible) {
-        const r = clamp2(7 * proj.scale, 3.2, 11);
-        ctx.save();
-        ctx.fillStyle = m.fromPlayer ? "#fef08a" : "#ff4d5e";
-        ctx.shadowColor = "#f97316";
-        ctx.shadowBlur = 10;
-        ctx.beginPath();
-        ctx.arc(proj.x, proj.y, r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
+      renderRealMissile3D(ctx, m, camPos, camBasis, w, h, fov);
+    }
+    for (const c of this.chaffClouds) {
+      const proj = projectPoint3D(c.pos, camPos, camBasis, w, h, fov, 2);
+      if (!proj.visible) continue;
+      const r = clamp2(8 * proj.scale, 2.5, 9) * (0.4 + 0.6 * c.rcsStrength);
+      ctx.save();
+      ctx.globalAlpha = c.rcsStrength * 0.85;
+      ctx.strokeStyle = "#e0f2fe";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(proj.x - r, proj.y - r * 0.4);
+      ctx.lineTo(proj.x + r, proj.y + r * 0.4);
+      ctx.moveTo(proj.x - r * 0.5, proj.y + r * 0.7);
+      ctx.lineTo(proj.x + r * 0.5, proj.y - r * 0.7);
+      ctx.stroke();
+      ctx.restore();
     }
     for (const f of this.flareDecoys) {
       const proj = projectPoint3D(f.pos, camPos, camBasis, w, h, fov, 2);
@@ -4201,6 +4865,8 @@ var DogfightArena = class {
         relRadarY: contact.relY
       };
     });
+    const lockedEnemy = this.seekerTargetId !== null ? this.enemies.find((e) => e.id === this.seekerTargetId) ?? null : null;
+    const lockedTargetRangeM = lockedEnemy ? dist3(this.aircraft.pos, lockedEnemy.pos) : null;
     renderHud3D(ctx, {
       width: w,
       height: h,
@@ -4216,8 +4882,12 @@ var DogfightArena = class {
       maxHp: this.maxHp,
       missiles: this.missiles,
       maxMissiles: this.maxMissiles,
+      selectedMissile: this.selectedMissile,
+      missileLoadout: this.missileLoadout,
+      lockedTargetRangeM,
       flares: this.flares,
       maxFlares: this.maxFlares,
+      bindings: this.bindings,
       seekerState: this.seekerState,
       seekerLockProgress: this.seekerLockProgress,
       lockedTargetId: this.seekerState === "locked" ? this.seekerTargetId : null,
@@ -4364,16 +5034,27 @@ function recordScore(entry, store = getDefaultStorage()) {
   return top;
 }
 function loadSettings(store = getDefaultStorage()) {
-  const defaults = { muted: false, mouseAim: false, showFoldLines: true };
+  const defaults = {
+    muted: false,
+    mouseAim: true,
+    showFoldLines: true,
+    mouseSensitivity: 1,
+    invertMouseY: false,
+    bindings: createDefaultControlBindings()
+  };
   if (!store) return defaults;
   try {
     const raw = store.getItem(KEYS.SETTINGS);
     if (!raw) return defaults;
     const parsed = JSON.parse(raw);
+    const sens = typeof parsed.mouseSensitivity === "number" && Number.isFinite(parsed.mouseSensitivity) ? Math.max(0.4, Math.min(2.2, parsed.mouseSensitivity)) : 1;
     return {
       muted: Boolean(parsed.muted),
-      mouseAim: Boolean(parsed.mouseAim),
-      showFoldLines: parsed.showFoldLines !== void 0 ? Boolean(parsed.showFoldLines) : true
+      mouseAim: parsed.mouseAim !== void 0 ? Boolean(parsed.mouseAim) : true,
+      showFoldLines: parsed.showFoldLines !== void 0 ? Boolean(parsed.showFoldLines) : true,
+      mouseSensitivity: sens,
+      invertMouseY: Boolean(parsed.invertMouseY),
+      bindings: sanitizeControlBindings(parsed.bindings)
     };
   } catch {
     return defaults;
@@ -5698,25 +6379,91 @@ function bootstrap() {
   const arenaCanvas = document.getElementById("arena-canvas");
   const pauseOverlay = document.getElementById("pause-overlay");
   const gameOverOverlay = document.getElementById("gameover-overlay");
+  const controlsOverlay = document.getElementById("controls-overlay");
+  const controlsGrid = document.getElementById("controls-bindings-grid");
+  const rebindStatus = document.getElementById("controls-rebind-status");
+  const ctrlMouseAim = document.getElementById("ctrl-mouse-aim");
+  const ctrlInvertY = document.getElementById("ctrl-invert-y");
+  const ctrlMouseSens = document.getElementById("ctrl-mouse-sens");
+  const ctrlSensVal = document.getElementById("ctrl-sens-val");
+  let listeningAction = null;
   const muteBtn = document.getElementById("btn-toggle-mute");
   const mouseAimBtn = document.getElementById("btn-toggle-mouse");
   const arenaMuteBtn = document.getElementById("arena-btn-mute");
   const arenaMouseBtn = document.getElementById("arena-btn-mouse");
   const arenaCamBtn = document.getElementById("arena-btn-cam");
+  const renderControlsModal = () => {
+    ctrlMouseAim.checked = settings.mouseAim;
+    ctrlInvertY.checked = settings.invertMouseY;
+    ctrlMouseSens.value = settings.mouseSensitivity.toFixed(1);
+    ctrlSensVal.textContent = `${settings.mouseSensitivity.toFixed(1)}x`;
+    const categories = ["Flight Surfaces", "Propulsion", "Weapons & Countermeasures", "View & Systems"];
+    controlsGrid.innerHTML = categories.map((cat) => {
+      const rows = CONTROL_ACTION_LIST.filter((item) => item.category === cat).map((item) => {
+        const isListening = listeningAction === item.action;
+        const keyText = isListening ? "PRESS KEY..." : formatKeyCodeLabel(settings.bindings[item.action]);
+        return `
+              <div class="ctrl-bind-row">
+                <div class="ctrl-bind-info">
+                  <strong>${item.label}</strong>
+                  <span>${item.description}</span>
+                </div>
+                <button type="button" class="ctrl-bind-btn ${isListening ? "listening" : ""}" data-bind-action="${item.action}">
+                  ${keyText}
+                </button>
+              </div>
+            `;
+      }).join("");
+      return `<div class="ctrl-bind-group"><h4>${cat}</h4>${rows}</div>`;
+    }).join("");
+    controlsGrid.querySelectorAll("[data-bind-action]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const act = btn.dataset.bindAction;
+        listeningAction = act;
+        const meta = CONTROL_ACTION_LIST.find((m) => m.action === act);
+        rebindStatus.textContent = `Press any key to assign to "${meta?.label ?? act}" (Esc to cancel)...`;
+        renderControlsModal();
+      });
+    });
+    const guideList = document.getElementById("controls-guide-list");
+    if (guideList) {
+      const b = settings.bindings;
+      const k = (code) => `<kbd>${formatKeyCodeLabel(code)}</kbd>`;
+      guideList.innerHTML = `
+        <li><span class="ctrl-keys">Mouse \xB7 ${k(b.toggleAimMode)}</span><span class="ctrl-action">War Thunder Mouse Aim \xB7 Stick Toggle</span></li>
+        <li><span class="ctrl-keys">${k(b.pitchDown)}/${k(b.pitchUp)} \xB7 ${k(b.rollLeft)}/${k(b.rollRight)}</span><span class="ctrl-action">Manual Pitch \xB7 Roll Override</span></li>
+        <li><span class="ctrl-keys">${k(b.throttleUp)}/${k(b.throttleDown)} \xB7 ${k(b.yawLeft)}/${k(b.yawRight)}</span><span class="ctrl-action">Throttle/WEP \xB7 Rudder Yaw</span></li>
+        <li><span class="ctrl-keys">${k(b.fireCannon)}/LMB \xB7 ${k(b.launchMissile)}/RMB \xB7 ${k(b.cycleMissile)}</span><span class="ctrl-action">Cannon \xB7 AIM-9X/120C/7M \xB7 Cycle</span></li>
+        <li><span class="ctrl-keys">${k(b.deployCountermeasures)} CM \xB7 ${k(b.toggleCamera)} Cam \xB7 ${k(b.pause)} Pause</span><span class="ctrl-action">Flares+Chaff \xB7 Cockpit \xB7 Pause</span></li>
+      `;
+    }
+  };
   const syncSettingsUi = () => {
     const muteLabel = settings.muted ? "\u{1F507} Audio Off" : "\u{1F50A} Audio On";
     muteBtn.textContent = muteLabel;
     muteBtn.setAttribute("aria-pressed", String(!settings.muted));
     arenaMuteBtn.textContent = settings.muted ? "\u{1F507}" : "\u{1F50A}";
     arenaMuteBtn.setAttribute("aria-pressed", String(!settings.muted));
-    const mouseLabel = settings.mouseAim ? "\u{1F5B1} Mouse Aim: ON" : "\u2328 Stick Aim";
+    const mouseLabel = settings.mouseAim ? "\u{1F5B1} WT Mouse Aim: ON" : "\u2328 Stick Aim";
     mouseAimBtn.textContent = mouseLabel;
     mouseAimBtn.setAttribute("aria-pressed", String(settings.mouseAim));
-    arenaMouseBtn.textContent = settings.mouseAim ? "\u{1F5B1} Mouse [V]" : "\u2328 Stick [V]";
+    const aimKey = formatKeyCodeLabel(settings.bindings.toggleAimMode);
+    const camKey = formatKeyCodeLabel(settings.bindings.toggleCamera);
+    arenaMouseBtn.textContent = settings.mouseAim ? `\u{1F5B1} WT Mouse [${aimKey}]` : `\u2328 Stick [${aimKey}]`;
     arenaMouseBtn.setAttribute("aria-pressed", String(settings.mouseAim));
+    if (arenaCamBtn) {
+      arenaCamBtn.textContent = arena.getCameraMode() === "cockpit" ? `\u{1F6E9} Cockpit [${camKey}]` : `\u{1F3A5} Chase [${camKey}]`;
+    }
     sound.setMuted(settings.muted);
-    arena.setOptions({ mouseAim: settings.mouseAim, showFoldLines: settings.showFoldLines });
+    arena.setOptions({
+      mouseAim: settings.mouseAim,
+      showFoldLines: settings.showFoldLines,
+      mouseSensitivity: settings.mouseSensitivity,
+      invertMouseY: settings.invertMouseY,
+      bindings: settings.bindings
+    });
     saveSettings(settings);
+    renderControlsModal();
   };
   let hangar;
   const arena = new DogfightArena(arenaCanvas, sound, {
@@ -5758,7 +6505,13 @@ function bootstrap() {
     arenaView.classList.remove("hidden");
     pauseOverlay.classList.add("hidden");
     gameOverOverlay.classList.add("hidden");
-    arena.setOptions({ mouseAim: settings.mouseAim, showFoldLines: settings.showFoldLines });
+    arena.setOptions({
+      mouseAim: settings.mouseAim,
+      showFoldLines: settings.showFoldLines,
+      mouseSensitivity: settings.mouseSensitivity,
+      invertMouseY: settings.invertMouseY,
+      bindings: settings.bindings
+    });
     arena.start(bp);
   };
   const returnToHangar = () => {
@@ -5811,10 +6564,70 @@ function bootstrap() {
   });
   document.getElementById("btn-pause-hangar")?.addEventListener("click", returnToHangar);
   document.getElementById("btn-gameover-hangar")?.addEventListener("click", returnToHangar);
+  const openControlsModal = () => {
+    listeningAction = null;
+    rebindStatus.textContent = "Click any key button below and press a new key to rebind (Esc cancels).";
+    renderControlsModal();
+    controlsOverlay.classList.remove("hidden");
+  };
+  const closeControlsModal = () => {
+    listeningAction = null;
+    controlsOverlay.classList.add("hidden");
+  };
+  document.getElementById("btn-open-controls")?.addEventListener("click", openControlsModal);
+  document.getElementById("btn-guide-controls")?.addEventListener("click", openControlsModal);
+  document.getElementById("btn-pause-controls")?.addEventListener("click", openControlsModal);
+  document.getElementById("btn-close-controls")?.addEventListener("click", closeControlsModal);
+  document.getElementById("btn-close-controls-bottom")?.addEventListener("click", closeControlsModal);
+  ctrlMouseAim.addEventListener("change", () => {
+    settings.mouseAim = ctrlMouseAim.checked;
+    syncSettingsUi();
+  });
+  ctrlInvertY.addEventListener("change", () => {
+    settings.invertMouseY = ctrlInvertY.checked;
+    syncSettingsUi();
+  });
+  ctrlMouseSens.addEventListener("input", () => {
+    settings.mouseSensitivity = parseFloat(ctrlMouseSens.value) || 1;
+    syncSettingsUi();
+  });
+  document.getElementById("btn-reset-controls")?.addEventListener("click", () => {
+    settings.bindings = createDefaultControlBindings();
+    settings.mouseAim = true;
+    settings.mouseSensitivity = 1;
+    settings.invertMouseY = false;
+    listeningAction = null;
+    rebindStatus.textContent = "Restored default War Thunder Mouse Aim & keybinds.";
+    syncSettingsUi();
+    sound.playFoldClick();
+  });
   window.addEventListener("keydown", (e) => {
+    if (listeningAction) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.code === "Escape") {
+        listeningAction = null;
+        rebindStatus.textContent = "Rebind cancelled.";
+        renderControlsModal();
+        return;
+      }
+      const { bindings, swappedWith } = rebindControlAction(settings.bindings, listeningAction, e.code);
+      settings.bindings = bindings;
+      const meta = CONTROL_ACTION_LIST.find((m) => m.action === listeningAction);
+      const swapMeta = swappedWith ? CONTROL_ACTION_LIST.find((m) => m.action === swappedWith) : null;
+      rebindStatus.textContent = swapMeta ? `Bound "${meta?.label}" to [${formatKeyCodeLabel(e.code)}] (swapped with "${swapMeta.label}").` : `Bound "${meta?.label}" to [${formatKeyCodeLabel(e.code)}].`;
+      listeningAction = null;
+      syncSettingsUi();
+      sound.playFoldClick();
+      return;
+    }
+    if (!controlsOverlay.classList.contains("hidden")) {
+      if (e.code === "Escape") closeControlsModal();
+      return;
+    }
     const activeTag = document.activeElement?.tagName;
     if (activeTag === "INPUT" || activeTag === "TEXTAREA") return;
-    if ((e.code === "KeyP" || e.code === "Escape") && arena.isRunning()) {
+    if ((matchesBinding(e.code, settings.bindings.pause) || e.code === "Escape") && arena.isRunning()) {
       const isPaused = arena.togglePause();
       pauseOverlay.classList.toggle("hidden", !isPaused);
     } else if (e.code === "KeyM") {

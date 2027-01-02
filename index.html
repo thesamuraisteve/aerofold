@@ -28,7 +28,8 @@
           </div>
         </div>
         <div class="topbar-actions">
-          <button id="btn-toggle-mouse" type="button" class="ghost-btn">⌨ Keyboard Aim</button>
+          <button id="btn-open-controls" type="button" class="ghost-btn">⚙ Controls</button>
+          <button id="btn-toggle-mouse" type="button" class="ghost-btn">🖱 WT Mouse Aim: ON</button>
           <button id="btn-toggle-mute" type="button" class="ghost-btn">🔊 Audio On</button>
           <button id="btn-launch-sortie" type="button" class="primary-launch-btn">
             LAUNCH SORTIE ▶
@@ -126,13 +127,16 @@
 
           <div class="card bottom-strip-grid">
             <div class="controls-guide">
-              <h3>3D Flight Controls (DCS / War Thunder)</h3>
-              <ul>
-                <li><span class="ctrl-keys"><kbd>W</kbd>/<kbd>S</kbd> · <kbd>Shift</kbd></span><span class="ctrl-action">Throttle / WEP Afterburner</span></li>
-                <li><span class="ctrl-keys"><kbd>A</kbd>/<kbd>D</kbd> · <kbd>↑</kbd>/<kbd>↓</kbd> · <kbd>V</kbd></span><span class="ctrl-action">Roll · Pitch · Mouse-Aim</span></li>
-                <li><span class="ctrl-keys"><kbd>Space</kbd> / LMB · <kbd>F</kbd> / RMB</span><span class="ctrl-action">Cannon · Fox-2 IR Missile</span></li>
-                <li><span class="ctrl-keys"><kbd>X</kbd> Flares · <kbd>C</kbd> Camera</span><span class="ctrl-action">Countermeasures · Cockpit</span></li>
-                <li><span class="ctrl-keys"><kbd>Q</kbd>/<kbd>E</kbd> Yaw · <kbd>P</kbd> Pause · <kbd>M</kbd> Mute</span><span class="ctrl-action">Rudder &amp; Quick Keys</span></li>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                <h3 style="margin:0;">3D Flight Controls (War Thunder / DCS)</h3>
+                <button id="btn-guide-controls" type="button" class="mini-btn">Customize Keys</button>
+              </div>
+              <ul id="controls-guide-list">
+                <li><span class="ctrl-keys">Mouse · <kbd>V</kbd></span><span class="ctrl-action">War Thunder Mouse Aim · Stick Toggle</span></li>
+                <li><span class="ctrl-keys"><kbd>W</kbd>/<kbd>S</kbd> · <kbd>A</kbd>/<kbd>D</kbd></span><span class="ctrl-action">Manual Pitch · Roll Override</span></li>
+                <li><span class="ctrl-keys"><kbd>Shift</kbd>/<kbd>Ctrl</kbd> · <kbd>Q</kbd>/<kbd>E</kbd></span><span class="ctrl-action">Throttle/WEP · Rudder Yaw</span></li>
+                <li><span class="ctrl-keys"><kbd>Space</kbd>/LMB · <kbd>F</kbd>/RMB · <kbd>R</kbd></span><span class="ctrl-action">Cannon · AIM-9X/120C/7M · Cycle</span></li>
+                <li><span class="ctrl-keys"><kbd>X</kbd> Flare/Chaff · <kbd>C</kbd> Cam · <kbd>P</kbd> Pause</span><span class="ctrl-action">Countermeasures · Cockpit</span></li>
               </ul>
             </div>
 
@@ -185,6 +189,7 @@
           <p>Take a breather, check your creases, or return to the Hangar to refit your paper jet.</p>
           <div class="modal-actions">
             <button id="btn-resume" type="button" class="primary-launch-btn">Resume Flight</button>
+            <button id="btn-pause-controls" type="button" class="ghost-btn">⚙ Customize Controls</button>
             <button id="btn-restart-sortie" type="button" class="ghost-btn">Restart Sortie</button>
             <button id="btn-pause-hangar" type="button" class="ghost-btn">Return to Hangar</button>
           </div>
@@ -201,6 +206,45 @@
             <button id="btn-gameover-retry" type="button" class="primary-launch-btn">Fly Again ▶</button>
             <button id="btn-gameover-hangar" type="button" class="ghost-btn">Back to Hangar</button>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CUSTOMIZABLE CONTROLS & MOUSE AIM MODAL -->
+    <div id="controls-overlay" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Customize flight controls">
+      <div class="modal-card controls-modal-card">
+        <div class="controls-modal-head">
+          <div>
+            <span class="kicker">FLIGHT CONTROLS &amp; WAR THUNDER MOUSE AIM</span>
+            <h2>Customize Keybinds &amp; Aiming</h2>
+          </div>
+          <button id="btn-close-controls" type="button" class="ghost-btn">Done</button>
+        </div>
+
+        <div class="controls-mouse-bar">
+          <label class="checkbox-chip">
+            <input id="ctrl-mouse-aim" type="checkbox" checked />
+            <span>War Thunder Mouse Aim (Virtual Instructor)</span>
+          </label>
+          <label class="checkbox-chip">
+            <input id="ctrl-invert-y" type="checkbox" />
+            <span>Invert Mouse Y-Axis</span>
+          </label>
+          <label class="sens-control">
+            <span>Sensitivity: <strong id="ctrl-sens-val">1.0x</strong></span>
+            <input id="ctrl-mouse-sens" type="range" min="0.4" max="2.0" step="0.1" value="1.0" />
+          </label>
+        </div>
+
+        <div id="controls-rebind-status" class="rebind-status">
+          Click any key button below and press a new key to rebind (Esc cancels).
+        </div>
+
+        <div id="controls-bindings-grid" class="controls-bindings-grid"></div>
+
+        <div class="controls-modal-footer">
+          <button id="btn-reset-controls" type="button" class="ghost-btn">Reset to Defaults</button>
+          <button id="btn-close-controls-bottom" type="button" class="primary-launch-btn">Save &amp; Close</button>
         </div>
       </div>
     </div>

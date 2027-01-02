@@ -1,5 +1,13 @@
 import { SoundEngine } from './audio.js';
 import { createDefaultBlueprint } from './catalog.js';
+import {
+  CONTROL_ACTION_LIST,
+  type ControlAction,
+  createDefaultControlBindings,
+  formatKeyCodeLabel,
+  matchesBinding,
+  rebindControlAction
+} from './controls.js';
 import { DogfightArena } from './engine/arena.js';
 import { loadActiveBlueprint, loadSettings, recordScore, saveSettings } from './storage.js';
 import type { HudSnapshot, PlaneBlueprint, UserSettings } from './types.js';
@@ -15,6 +23,14 @@ function bootstrap(): void {
   const arenaCanvas = document.getElementById('arena-canvas') as HTMLCanvasElement;
   const pauseOverlay = document.getElementById('pause-overlay')!;
   const gameOverOverlay = document.getElementById('gameover-overlay')!;
+  const controlsOverlay = document.getElementById('controls-overlay')!;
+  const controlsGrid = document.getElementById('controls-bindings-grid')!;
+  const rebindStatus = document.getElementById('controls-rebind-status')!;
+  const ctrlMouseAim = document.getElementById('ctrl-mouse-aim') as HTMLInputElement;
+  const ctrlInvertY = document.getElementById('ctrl-invert-y') as HTMLInputElement;
+  const ctrlMouseSens = document.getElementById('ctrl-mouse-sens') as HTMLInputElement;
+  const ctrlSensVal = document.getElementById('ctrl-sens-val')!;
+  let listeningAction: ControlAction | null = null;
 
   const muteBtn = document.getElementById('btn-toggle-mute')!;
   const mouseAimBtn = document.getElementById('btn-toggle-mouse')!;
@@ -22,20 +38,87 @@ function bootstrap(): void {
   const arenaMouseBtn = document.getElementById('arena-btn-mouse')!;
   const arenaCamBtn = document.getElementById('arena-btn-cam');
 
+  const renderControlsModal = () => {
+    ctrlMouseAim.checked = settings.mouseAim;
+    ctrlInvertY.checked = settings.invertMouseY;
+    ctrlMouseSens.value = settings.mouseSensitivity.toFixed(1);
+    ctrlSensVal.textContent = `${settings.mouseSensitivity.toFixed(1)}x`;
+
+    const categories = ['Flight Surfaces', 'Propulsion', 'Weapons & Countermeasures', 'View & Systems'] as const;
+    controlsGrid.innerHTML = categories
+      .map((cat) => {
+        const rows = CONTROL_ACTION_LIST.filter((item) => item.category === cat)
+          .map((item) => {
+            const isListening = listeningAction === item.action;
+            const keyText = isListening ? 'PRESS KEY...' : formatKeyCodeLabel(settings.bindings[item.action]);
+            return `
+              <div class="ctrl-bind-row">
+                <div class="ctrl-bind-info">
+                  <strong>${item.label}</strong>
+                  <span>${item.description}</span>
+                </div>
+                <button type="button" class="ctrl-bind-btn ${isListening ? 'listening' : ''}" data-bind-action="${item.action}">
+                  ${keyText}
+                </button>
+              </div>
+            `;
+          })
+          .join('');
+        return `<div class="ctrl-bind-group"><h4>${cat}</h4>${rows}</div>`;
+      })
+      .join('');
+
+    controlsGrid.querySelectorAll<HTMLButtonElement>('[data-bind-action]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const act = btn.dataset.bindAction as ControlAction;
+        listeningAction = act;
+        const meta = CONTROL_ACTION_LIST.find((m) => m.action === act);
+        rebindStatus.textContent = `Press any key to assign to "${meta?.label ?? act}" (Esc to cancel)...`;
+        renderControlsModal();
+      });
+    });
+
+    // Keep Hangar summary guide synchronized with current custom bindings
+    const guideList = document.getElementById('controls-guide-list');
+    if (guideList) {
+      const b = settings.bindings;
+      const k = (code: string) => `<kbd>${formatKeyCodeLabel(code)}</kbd>`;
+      guideList.innerHTML = `
+        <li><span class="ctrl-keys">Mouse · ${k(b.toggleAimMode)}</span><span class="ctrl-action">War Thunder Mouse Aim · Stick Toggle</span></li>
+        <li><span class="ctrl-keys">${k(b.pitchDown)}/${k(b.pitchUp)} · ${k(b.rollLeft)}/${k(b.rollRight)}</span><span class="ctrl-action">Manual Pitch · Roll Override</span></li>
+        <li><span class="ctrl-keys">${k(b.throttleUp)}/${k(b.throttleDown)} · ${k(b.yawLeft)}/${k(b.yawRight)}</span><span class="ctrl-action">Throttle/WEP · Rudder Yaw</span></li>
+        <li><span class="ctrl-keys">${k(b.fireCannon)}/LMB · ${k(b.launchMissile)}/RMB · ${k(b.cycleMissile)}</span><span class="ctrl-action">Cannon · AIM-9X/120C/7M · Cycle</span></li>
+        <li><span class="ctrl-keys">${k(b.deployCountermeasures)} CM · ${k(b.toggleCamera)} Cam · ${k(b.pause)} Pause</span><span class="ctrl-action">Flares+Chaff · Cockpit · Pause</span></li>
+      `;
+    }
+  };
+
   const syncSettingsUi = () => {
     const muteLabel = settings.muted ? '🔇 Audio Off' : '🔊 Audio On';
     muteBtn.textContent = muteLabel;
     muteBtn.setAttribute('aria-pressed', String(!settings.muted));
     arenaMuteBtn.textContent = settings.muted ? '🔇' : '🔊';
     arenaMuteBtn.setAttribute('aria-pressed', String(!settings.muted));
-    const mouseLabel = settings.mouseAim ? '🖱 Mouse Aim: ON' : '⌨ Stick Aim';
+    const mouseLabel = settings.mouseAim ? '🖱 WT Mouse Aim: ON' : '⌨ Stick Aim';
     mouseAimBtn.textContent = mouseLabel;
     mouseAimBtn.setAttribute('aria-pressed', String(settings.mouseAim));
-    arenaMouseBtn.textContent = settings.mouseAim ? '🖱 Mouse [V]' : '⌨ Stick [V]';
+    const aimKey = formatKeyCodeLabel(settings.bindings.toggleAimMode);
+    const camKey = formatKeyCodeLabel(settings.bindings.toggleCamera);
+    arenaMouseBtn.textContent = settings.mouseAim ? `🖱 WT Mouse [${aimKey}]` : `⌨ Stick [${aimKey}]`;
     arenaMouseBtn.setAttribute('aria-pressed', String(settings.mouseAim));
+    if (arenaCamBtn) {
+      arenaCamBtn.textContent = arena.getCameraMode() === 'cockpit' ? `🛩 Cockpit [${camKey}]` : `🎥 Chase [${camKey}]`;
+    }
     sound.setMuted(settings.muted);
-    arena.setOptions({ mouseAim: settings.mouseAim, showFoldLines: settings.showFoldLines });
+    arena.setOptions({
+      mouseAim: settings.mouseAim,
+      showFoldLines: settings.showFoldLines,
+      mouseSensitivity: settings.mouseSensitivity,
+      invertMouseY: settings.invertMouseY,
+      bindings: settings.bindings
+    });
     saveSettings(settings);
+    renderControlsModal();
   };
 
   let hangar: HangarController;
@@ -81,7 +164,13 @@ function bootstrap(): void {
     arenaView.classList.remove('hidden');
     pauseOverlay.classList.add('hidden');
     gameOverOverlay.classList.add('hidden');
-    arena.setOptions({ mouseAim: settings.mouseAim, showFoldLines: settings.showFoldLines });
+    arena.setOptions({
+      mouseAim: settings.mouseAim,
+      showFoldLines: settings.showFoldLines,
+      mouseSensitivity: settings.mouseSensitivity,
+      invertMouseY: settings.invertMouseY,
+      bindings: settings.bindings
+    });
     arena.start(bp);
   };
 
@@ -147,12 +236,80 @@ function bootstrap(): void {
   document.getElementById('btn-pause-hangar')?.addEventListener('click', returnToHangar);
   document.getElementById('btn-gameover-hangar')?.addEventListener('click', returnToHangar);
 
-  // Global hotkeys (Pause, Mute, Quick Retry)
+  // Controls Customization Modal listeners
+  const openControlsModal = () => {
+    listeningAction = null;
+    rebindStatus.textContent = 'Click any key button below and press a new key to rebind (Esc cancels).';
+    renderControlsModal();
+    controlsOverlay.classList.remove('hidden');
+  };
+  const closeControlsModal = () => {
+    listeningAction = null;
+    controlsOverlay.classList.add('hidden');
+  };
+
+  document.getElementById('btn-open-controls')?.addEventListener('click', openControlsModal);
+  document.getElementById('btn-guide-controls')?.addEventListener('click', openControlsModal);
+  document.getElementById('btn-pause-controls')?.addEventListener('click', openControlsModal);
+  document.getElementById('btn-close-controls')?.addEventListener('click', closeControlsModal);
+  document.getElementById('btn-close-controls-bottom')?.addEventListener('click', closeControlsModal);
+
+  ctrlMouseAim.addEventListener('change', () => {
+    settings.mouseAim = ctrlMouseAim.checked;
+    syncSettingsUi();
+  });
+  ctrlInvertY.addEventListener('change', () => {
+    settings.invertMouseY = ctrlInvertY.checked;
+    syncSettingsUi();
+  });
+  ctrlMouseSens.addEventListener('input', () => {
+    settings.mouseSensitivity = parseFloat(ctrlMouseSens.value) || 1.0;
+    syncSettingsUi();
+  });
+  document.getElementById('btn-reset-controls')?.addEventListener('click', () => {
+    settings.bindings = createDefaultControlBindings();
+    settings.mouseAim = true;
+    settings.mouseSensitivity = 1.0;
+    settings.invertMouseY = false;
+    listeningAction = null;
+    rebindStatus.textContent = 'Restored default War Thunder Mouse Aim & keybinds.';
+    syncSettingsUi();
+    sound.playFoldClick();
+  });
+
+  // Global hotkeys (Rebind capture, Pause, Mute, Quick Retry)
   window.addEventListener('keydown', (e) => {
+    if (listeningAction) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.code === 'Escape') {
+        listeningAction = null;
+        rebindStatus.textContent = 'Rebind cancelled.';
+        renderControlsModal();
+        return;
+      }
+      const { bindings, swappedWith } = rebindControlAction(settings.bindings, listeningAction, e.code);
+      settings.bindings = bindings;
+      const meta = CONTROL_ACTION_LIST.find((m) => m.action === listeningAction);
+      const swapMeta = swappedWith ? CONTROL_ACTION_LIST.find((m) => m.action === swappedWith) : null;
+      rebindStatus.textContent = swapMeta
+        ? `Bound "${meta?.label}" to [${formatKeyCodeLabel(e.code)}] (swapped with "${swapMeta.label}").`
+        : `Bound "${meta?.label}" to [${formatKeyCodeLabel(e.code)}].`;
+      listeningAction = null;
+      syncSettingsUi();
+      sound.playFoldClick();
+      return;
+    }
+
+    if (!controlsOverlay.classList.contains('hidden')) {
+      if (e.code === 'Escape') closeControlsModal();
+      return;
+    }
+
     const activeTag = document.activeElement?.tagName;
     if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
 
-    if ((e.code === 'KeyP' || e.code === 'Escape') && arena.isRunning()) {
+    if ((matchesBinding(e.code, settings.bindings.pause) || e.code === 'Escape') && arena.isRunning()) {
       const isPaused = arena.togglePause();
       pauseOverlay.classList.toggle('hidden', !isPaused);
     } else if (e.code === 'KeyM') {
