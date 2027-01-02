@@ -1201,9 +1201,9 @@ function deriveFlight3DConfig(bp, stats) {
   const stallSpeedMs = clamp2(82 - (stats.stallResistance - 0.55) * 58, 52, 86);
   const tailPitchBonus = bp.tail === "canard-delta" ? 0.24 : bp.tail === "clip-agile" ? 0.14 : bp.tail === "twin-vtail" ? 0.08 : 0;
   const tailRollBonus = bp.tail === "clip-agile" ? 0.45 : bp.tail === "twin-vtail" ? 0.24 : bp.tail === "canard-delta" ? 0.18 : 0;
-  const pitchRateRad = clamp2(1.05 + agilityRatio * 0.72 + tailPitchBonus, 0.95, 2.05);
-  const rollRateRad = clamp2(2.1 + agilityRatio * 1.35 + tailRollBonus, 1.9, 4.1);
-  const yawRateRad = clamp2(0.55 + agilityRatio * 0.35, 0.48, 1.05);
+  const pitchRateRad = clamp2(1.25 + agilityRatio * 0.85 + tailPitchBonus, 1.1, 2.35);
+  const rollRateRad = clamp2(3.6 + agilityRatio * 2.1 + tailRollBonus, 3.2, 6.2);
+  const yawRateRad = clamp2(0.65 + agilityRatio * 0.4, 0.55, 1.2);
   const maxTurnG = clamp2(6.2 + agilityRatio * 3.8 + (bp.wing === "forward-raptor" ? 0.7 : 0), 6, 10.8);
   const maxThrustAccel = 26 + boostRatio * 16 + speedRatio * 8;
   const wepThrustAccel = maxThrustAccel * 1.62 + (stats.boostThrust - 210) * 0.08;
@@ -1282,18 +1282,18 @@ function stepAircraftFlight3D(state, input, config, dt) {
   const controlAuthority = clamp2(speedRatio, 0.28, 1.05);
   const targetRollRate = clamp2(input.rollInput, -1, 1) * config.rollRateRad * controlAuthority;
   const targetPitchRate = clamp2(input.pitchInput, -1, 1) * config.pitchRateRad * controlAuthority;
-  const rollRate = state.rollRate + (targetRollRate - state.rollRate) * Math.min(1, safeDt * 10);
-  let pitchRate = state.pitchRate + (targetPitchRate - state.pitchRate) * Math.min(1, safeDt * 8.5);
+  const rollRate = state.rollRate + (targetRollRate - state.rollRate) * Math.min(1, safeDt * 22);
+  let pitchRate = state.pitchRate + (targetPitchRate - state.pitchRate) * Math.min(1, safeDt * 13);
   let roll = wrapAngle(state.roll + rollRate * safeDt);
   let pitch = state.pitch;
   let yaw = state.yaw;
   const cosRoll = Math.cos(roll);
   const sinRoll = Math.sin(roll);
-  const bankTurnRate = clamp2(Math.sin(roll) * (GRAVITY_MS2 * 1.45) / Math.max(70, state.speed), -1.15, 1.15);
-  const pullTurnYawRate = pitchRate * sinRoll * 1.08;
+  const bankTurnRate = clamp2(Math.sin(roll) * (GRAVITY_MS2 * 1.85) / Math.max(70, state.speed), -1.45, 1.45);
+  const pullTurnYawRate = pitchRate * sinRoll * 1.18;
   const rudderYawRate = clamp2(input.yawInput, -1, 1) * config.yawRateRad * controlAuthority;
   const worldPitchRate = pitchRate * cosRoll;
-  const worldYawRate = pullTurnYawRate + bankTurnRate * 0.62 + rudderYawRate;
+  const worldYawRate = pullTurnYawRate + bankTurnRate * 0.82 + rudderYawRate;
   pitch += worldPitchRate * safeDt;
   yaw = wrapAngle(yaw + worldYawRate * safeDt);
   const stalling = state.speed < config.stallSpeedMs;
@@ -1303,19 +1303,14 @@ function stepAircraftFlight3D(state, input, config, dt) {
     pitchRate = Math.min(pitchRate, 0);
   }
   pitch = clamp2(pitch, -1.36, 1.36);
-  const turnAngVel = Math.hypot(pitchRate, worldYawRate * Math.cos(pitch));
-  const rawG = Math.cos(pitch) * Math.cos(roll) + state.speed * turnAngVel * Math.sign(pitchRate || 1) / GRAVITY_MS2;
-  const targetG = clamp2(rawG, -3.2, config.maxTurnG);
-  const gLoad = state.gLoad + (targetG - state.gLoad) * Math.min(1, safeDt * 9);
+  const gLoad = 1;
   const altRatio = clamp2(state.pos.y / MAX_ALTITUDE_M, 0, 1);
   const airDensity = 1 - altRatio * 0.42;
   const thrustAccel = wepActive ? config.wepThrustAccel * (0.72 + 0.28 * airDensity) : throttle * config.maxThrustAccel * (0.75 + 0.25 * airDensity);
   const parasiticDrag = config.dragCoeff * state.speed * state.speed * (0.65 + 0.35 * airDensity);
-  const excessG = Math.max(0, Math.abs(gLoad) - 1.15);
-  const inducedDrag = excessG * excessG * 0.85;
   const gravityAccel = -GRAVITY_MS2 * 2.85 * Math.sin(pitch);
   const maxSpeedCap = config.maxMilitarySpeedMs + (wepActive ? config.wepBonusSpeedMs : config.wepBonusSpeedMs * 0.35);
-  let speed = state.speed + (thrustAccel - parasiticDrag - inducedDrag + gravityAccel) * safeDt;
+  let speed = state.speed + (thrustAccel - parasiticDrag + gravityAccel) * safeDt;
   speed = clamp2(speed, config.stallSpeedMs * 0.58, maxSpeedCap * 1.18);
   const basis = computeBasisFromEuler(yaw, pitch, roll);
   const vel = scale3(basis.forward, speed);
@@ -1341,7 +1336,7 @@ function stepAircraftFlight3D(state, input, config, dt) {
     -6,
     26
   );
-  const overGWarning = Math.abs(gLoad) >= 7.6;
+  const overGWarning = false;
   return {
     pos: { x: nextX, y: nextY, z: nextZ },
     vel,
@@ -1465,23 +1460,24 @@ function computeVirtualInstructorInputs(basis, desiredWorldDir, currentRoll, sen
   const errUp = dot3(dir, basis.up);
   const errForward = dot3(dir, basis.forward);
   const angleOff = Math.acos(clamp2(errForward, -1, 1));
-  if (angleOff < 0.065) {
+  if (angleOff < 0.05) {
     return {
-      pitchInput: clamp2(errUp * 10.5 * gain, -1, 1),
-      rollInput: clamp2(-currentRoll * 1.9 + errRight * 2.6 * gain, -1, 1),
-      yawInput: clamp2(errRight * 6.5 * gain, -1, 1)
+      pitchInput: clamp2(errUp * 11.5 * gain, -1, 1),
+      rollInput: clamp2(-currentRoll * 2.2 + errRight * 4.2 * gain, -1, 1),
+      yawInput: clamp2(errRight * 7.2 * gain, -1, 1)
     };
   }
   const worldHorizRight = normalize3({ x: basis.forward.z, y: 0, z: -basis.forward.x });
   const horizOffset = dot3(dir, worldHorizRight);
   const vertOffset = dir.y - basis.forward.y;
-  const targetBank = clamp2(horizOffset * (2.65 + Math.min(1.1, angleOff * 0.9)), -1.32, 1.32);
+  const combinedSide = horizOffset * 0.72 + errRight * 0.68;
+  const targetBank = clamp2(combinedSide * (4.1 + Math.min(1.4, angleOff * 1.1)), -1.48, 1.48);
   const rollErr = wrapAngle(targetBank - currentRoll);
-  const liftPull = errUp * 4.4 * gain + (Math.abs(horizOffset) > 0.25 && vertOffset > -0.25 ? Math.abs(horizOffset) * 0.35 : 0);
+  const liftPull = errUp * 4.8 * gain + (Math.abs(combinedSide) > 0.18 && vertOffset > -0.28 ? Math.abs(combinedSide) * 0.42 : 0);
   return {
     pitchInput: clamp2(liftPull, -1, 1),
-    rollInput: clamp2(rollErr * 2.85 * gain, -1, 1),
-    yawInput: clamp2(errRight * 2.1 * gain, -0.85, 0.85)
+    rollInput: clamp2(rollErr * 4.6 * gain + errRight * 2.4 * gain, -1, 1),
+    yawInput: clamp2(errRight * 2.6 * gain, -0.9, 0.9)
   };
 }
 
@@ -1932,19 +1928,7 @@ function headingLabel(deg) {
   return String(d).padStart(3, "0");
 }
 function renderHud3D(ctx, p) {
-  const { width, height, aircraft, config, time } = p;
-  const cx = width * 0.5;
-  const cy = height * 0.5;
-  if (Math.abs(aircraft.gLoad) > 7.4) {
-    const gRatio = clamp2((Math.abs(aircraft.gLoad) - 7.4) / 3.4, 0, 0.72);
-    const vig = ctx.createRadialGradient(cx, cy, height * 0.22, cx, cy, Math.max(width, height) * 0.65);
-    vig.addColorStop(0, "rgba(0, 0, 0, 0)");
-    vig.addColorStop(1, aircraft.gLoad < 0 ? `rgba(140, 12, 24, ${gRatio * 0.75})` : `rgba(2, 6, 14, ${gRatio})`);
-    ctx.save();
-    ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, width, height);
-    ctx.restore();
-  }
+  const { width, height, time } = p;
   if (p.cameraMode === "cockpit") {
     drawCockpitCanopyFrame(ctx, width, height);
   }
@@ -2278,11 +2262,8 @@ function drawAirspeedTape(ctx, p) {
   ctx.strokeRect(abX, abY, abW, 6);
   ctx.fillStyle = aircraft.wepActive ? "#f97316" : "#38bdf8";
   ctx.fillRect(abX + 1, abY + 1, (abW - 2) * clamp2(aircraft.afterburnerFuel, 0, 100) / 100, 4);
-  const gColor = aircraft.overGWarning ? HUD_RED : Math.abs(aircraft.gLoad) > 5.5 ? HUD_AMBER : HUD_GREEN;
-  setHudStyle(ctx, gColor, 1.2);
-  ctx.font = "700 12px ui-monospace, Consolas, monospace";
-  ctx.fillText(`${aircraft.gLoad.toFixed(1)} G`, tapeX - 2, topY - 40);
   setHudStyle(ctx, aircraft.stalling ? HUD_RED : HUD_GREEN, 1.2);
+  ctx.font = "700 12px ui-monospace, Consolas, monospace";
   ctx.fillText(`\u03B1 ${aircraft.aoaDeg.toFixed(1)}\xB0`, tapeX - 2, topY - 25);
   ctx.restore();
 }
@@ -2546,6 +2527,16 @@ function drawSeekerAndAimReticle(ctx, p) {
   }
   if (mouseAim) {
     ctx.save();
+    const cx = p.width * 0.5;
+    const cy = p.height * 0.5;
+    const boundR = Math.max(80, Math.min(p.width, p.height) * 0.34);
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 8]);
+    ctx.beginPath();
+    ctx.arc(cx, cy, boundR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
     const dist = Math.hypot(mouseX - bx, mouseY - by);
     if (dist > 14) {
       setHudStyle(ctx, "rgba(255, 255, 255, 0.42)", 1.15);
@@ -2811,9 +2802,6 @@ function drawWarningsAndCallouts(ctx, p, time) {
   }
   if (aircraft.stalling && flash) {
     drawWarningBadge("STALL \xB7 NOSE DOWN / THROTTLE UP", HUD_AMBER);
-  }
-  if (aircraft.overGWarning && flash) {
-    drawWarningBadge(`OVER-G \xB7 ${aircraft.gLoad.toFixed(1)}G`, HUD_AMBER);
   }
   if (callout && callout.timer > 0) {
     const alpha = clamp2(callout.timer / Math.min(0.45, callout.maxTimer), 0, 1);
@@ -3364,6 +3352,7 @@ var DogfightArena = class {
     };
     this.handleResize = () => {
       this.resize();
+      this.mousePos = this.clampMouseToAimCircle(this.mousePos.x, this.mousePos.y);
     };
     this.handleKeyDown = (e) => {
       if (!this.running) return;
@@ -3387,9 +3376,11 @@ var DogfightArena = class {
       this.keys.delete(e.code);
     };
     this.handleMouseMove = (e) => {
+      if (!this.running) return;
       const rect = this.canvas.getBoundingClientRect();
-      this.mousePos.x = e.clientX - rect.left;
-      this.mousePos.y = e.clientY - rect.top;
+      const clamped = this.clampMouseToAimCircle(e.clientX - rect.left, e.clientY - rect.top);
+      this.mousePos.x = clamped.x;
+      this.mousePos.y = clamped.y;
     };
     this.handleMouseDown = (e) => {
       if (!this.running || this.paused || this.gameOver) return;
@@ -3547,7 +3538,7 @@ var DogfightArena = class {
     window.addEventListener("keyup", this.handleKeyUp);
     window.addEventListener("blur", this.handleWindowBlur);
     window.addEventListener("resize", this.handleResize);
-    this.canvas.addEventListener("mousemove", this.handleMouseMove);
+    window.addEventListener("mousemove", this.handleMouseMove);
     this.canvas.addEventListener("mousedown", this.handleMouseDown);
     window.addEventListener("mouseup", this.handleMouseUp);
     this.canvas.addEventListener("contextmenu", this.handleContextMenu);
@@ -3558,10 +3549,28 @@ var DogfightArena = class {
     window.removeEventListener("keyup", this.handleKeyUp);
     window.removeEventListener("blur", this.handleWindowBlur);
     window.removeEventListener("resize", this.handleResize);
-    this.canvas.removeEventListener("mousemove", this.handleMouseMove);
+    window.removeEventListener("mousemove", this.handleMouseMove);
     this.canvas.removeEventListener("mousedown", this.handleMouseDown);
     window.removeEventListener("mouseup", this.handleMouseUp);
     this.canvas.removeEventListener("contextmenu", this.handleContextMenu);
+  }
+  clampMouseToAimCircle(rawX, rawY) {
+    const cx = this.width * 0.5;
+    const cy = this.height * 0.5;
+    const maxR = Math.max(80, Math.min(this.width, this.height) * 0.34);
+    let dx = rawX - cx;
+    let dy = rawY - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > maxR && dist > 1e-4) {
+      const s = maxR / dist;
+      dx *= s;
+      dy *= s;
+    }
+    const pad = 42;
+    return {
+      x: clamp2(cx + dx, pad, Math.max(pad, this.width - pad)),
+      y: clamp2(cy + dy, pad, Math.max(pad, this.height - pad))
+    };
   }
   triggerCallout(text, color = "#42ff87", duration = 1.65) {
     this.callout = { text, color, timer: duration, maxTimer: duration };
@@ -3896,8 +3905,6 @@ var DogfightArena = class {
       this.sound.playCockpitWarning("pullup");
     } else if (this.aircraft.stalling) {
       this.sound.playCockpitWarning("stall");
-    } else if (this.aircraft.overGWarning) {
-      this.sound.playCockpitWarning("overg");
     }
     const yawErr = wrapAngle(this.aircraft.yaw - this.camYaw);
     this.camYaw = wrapAngle(this.camYaw + yawErr * Math.min(1, dt * 7.5));

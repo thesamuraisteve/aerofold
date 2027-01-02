@@ -301,9 +301,9 @@ export function deriveFlight3DConfig(bp: PlaneBlueprint, stats: ComputedStats): 
   // Tail + wing geometry drive roll & pitch authority
   const tailPitchBonus = bp.tail === 'canard-delta' ? 0.24 : bp.tail === 'clip-agile' ? 0.14 : bp.tail === 'twin-vtail' ? 0.08 : 0;
   const tailRollBonus = bp.tail === 'clip-agile' ? 0.45 : bp.tail === 'twin-vtail' ? 0.24 : bp.tail === 'canard-delta' ? 0.18 : 0;
-  const pitchRateRad = clamp(1.05 + agilityRatio * 0.72 + tailPitchBonus, 0.95, 2.05);
-  const rollRateRad = clamp(2.1 + agilityRatio * 1.35 + tailRollBonus, 1.9, 4.1);
-  const yawRateRad = clamp(0.55 + agilityRatio * 0.35, 0.48, 1.05);
+  const pitchRateRad = clamp(1.25 + agilityRatio * 0.85 + tailPitchBonus, 1.1, 2.35);
+  const rollRateRad = clamp(3.6 + agilityRatio * 2.1 + tailRollBonus, 3.2, 6.2);
+  const yawRateRad = clamp(0.65 + agilityRatio * 0.4, 0.55, 1.2);
   const maxTurnG = clamp(6.2 + agilityRatio * 3.8 + (bp.wing === 'forward-raptor' ? 0.7 : 0), 6.0, 10.8);
 
   // Propulsion drives thrust & afterburner endurance
@@ -421,8 +421,8 @@ export function stepAircraftFlight3D(
   const targetRollRate = clamp(input.rollInput, -1, 1) * config.rollRateRad * controlAuthority;
   const targetPitchRate = clamp(input.pitchInput, -1, 1) * config.pitchRateRad * controlAuthority;
 
-  const rollRate = state.rollRate + (targetRollRate - state.rollRate) * Math.min(1, safeDt * 10);
-  let pitchRate = state.pitchRate + (targetPitchRate - state.pitchRate) * Math.min(1, safeDt * 8.5);
+  const rollRate = state.rollRate + (targetRollRate - state.rollRate) * Math.min(1, safeDt * 22);
+  let pitchRate = state.pitchRate + (targetPitchRate - state.pitchRate) * Math.min(1, safeDt * 13);
 
   let roll = wrapAngle(state.roll + rollRate * safeDt);
   let pitch = state.pitch;
@@ -433,12 +433,12 @@ export function stepAircraftFlight3D(
   const sinRoll = Math.sin(roll);
 
   // Coordinated bank-to-turn component (banking naturally curves the heading)
-  const bankTurnRate = clamp(Math.sin(roll) * (GRAVITY_MS2 * 1.45) / Math.max(70, state.speed), -1.15, 1.15);
-  const pullTurnYawRate = pitchRate * sinRoll * 1.08;
+  const bankTurnRate = clamp(Math.sin(roll) * (GRAVITY_MS2 * 1.85) / Math.max(70, state.speed), -1.45, 1.45);
+  const pullTurnYawRate = pitchRate * sinRoll * 1.18;
   const rudderYawRate = clamp(input.yawInput, -1, 1) * config.yawRateRad * controlAuthority;
 
   const worldPitchRate = pitchRate * cosRoll;
-  const worldYawRate = pullTurnYawRate + bankTurnRate * 0.62 + rudderYawRate;
+  const worldYawRate = pullTurnYawRate + bankTurnRate * 0.82 + rudderYawRate;
 
   pitch += worldPitchRate * safeDt;
   yaw = wrapAngle(yaw + worldYawRate * safeDt);
@@ -455,29 +455,24 @@ export function stepAircraftFlight3D(
   // Clamp pitch safely to prevent gimbal lock while permitting steep vertical climbs/dives
   pitch = clamp(pitch, -1.36, 1.36);
 
-  // Compute G-load from centripetal turn acceleration + gravity projection
-  const turnAngVel = Math.hypot(pitchRate, worldYawRate * Math.cos(pitch));
-  const rawG = Math.cos(pitch) * Math.cos(roll) + (state.speed * turnAngVel * Math.sign(pitchRate || 1)) / GRAVITY_MS2;
-  const targetG = clamp(rawG, -3.2, config.maxTurnG);
-  const gLoad = state.gLoad + (targetG - state.gLoad) * Math.min(1, safeDt * 9);
+  // G-force blackout/penalty removed for clean responsive combat handling
+  const gLoad = 1.0;
 
   // Air density factor (slight thrust & drag drop at high altitude)
   const altRatio = clamp(state.pos.y / MAX_ALTITUDE_M, 0, 1);
   const airDensity = 1 - altRatio * 0.42;
 
-  // Energy-Maneuverability acceleration: Thrust - Parasitic Drag - Induced Turn Drag - Gravity * sin(pitch)
+  // Energy-Maneuverability acceleration: Thrust - Parasitic Drag - Gravity * sin(pitch)
   const thrustAccel = wepActive
     ? config.wepThrustAccel * (0.72 + 0.28 * airDensity)
     : throttle * config.maxThrustAccel * (0.75 + 0.25 * airDensity);
 
   const parasiticDrag = config.dragCoeff * state.speed * state.speed * (0.65 + 0.35 * airDensity);
-  const excessG = Math.max(0, Math.abs(gLoad) - 1.15);
-  const inducedDrag = excessG * excessG * 0.85;
   // Energy exchange scaled so steep climbs visibly bleed knots unless WEP is engaged, and dives accelerate strongly
   const gravityAccel = -GRAVITY_MS2 * 2.85 * Math.sin(pitch);
 
   const maxSpeedCap = config.maxMilitarySpeedMs + (wepActive ? config.wepBonusSpeedMs : config.wepBonusSpeedMs * 0.35);
-  let speed = state.speed + (thrustAccel - parasiticDrag - inducedDrag + gravityAccel) * safeDt;
+  let speed = state.speed + (thrustAccel - parasiticDrag + gravityAccel) * safeDt;
   speed = clamp(speed, config.stallSpeedMs * 0.58, maxSpeedCap * 1.18);
 
   const basis = computeBasisFromEuler(yaw, pitch, roll);
@@ -511,7 +506,7 @@ export function stepAircraftFlight3D(
     -6,
     26
   );
-  const overGWarning = Math.abs(gLoad) >= 7.6;
+  const overGWarning = false;
 
   return {
     pos: { x: nextX, y: nextY, z: nextZ },
@@ -733,28 +728,28 @@ export function computeVirtualInstructorInputs(
   const angleOff = Math.acos(clamp(errForward, -1, 1));
 
   // Fine-aim zone: level wings smoothly and use crisp nose pitch + rudder to hold pip on target
-  if (angleOff < 0.065) {
+  if (angleOff < 0.05) {
     return {
-      pitchInput: clamp(errUp * 10.5 * gain, -1, 1),
-      rollInput: clamp(-currentRoll * 1.9 + errRight * 2.6 * gain, -1, 1),
-      yawInput: clamp(errRight * 6.5 * gain, -1, 1)
+      pitchInput: clamp(errUp * 11.5 * gain, -1, 1),
+      rollInput: clamp(-currentRoll * 2.2 + errRight * 4.2 * gain, -1, 1),
+      yawInput: clamp(errRight * 7.2 * gain, -1, 1)
     };
   }
 
-  // War Thunder Instructor bank-to-turn: compute desired roll toward horizontal target offset
+  // Responsive Mouse Flight bank-to-turn: eagerly rolls wings into turns even while climbing/diving
   const worldHorizRight = normalize3({ x: basis.forward.z, y: 0, z: -basis.forward.x });
   const horizOffset = dot3(dir, worldHorizRight);
   const vertOffset = dir.y - basis.forward.y;
-  // Steep high-G bank for wide turns, gentler bank for mild course corrections
-  const targetBank = clamp(horizOffset * (2.65 + Math.min(1.1, angleOff * 0.9)), -1.32, 1.32);
+  const combinedSide = horizOffset * 0.72 + errRight * 0.68;
+  const targetBank = clamp(combinedSide * (4.1 + Math.min(1.4, angleOff * 1.1)), -1.48, 1.48);
   const rollErr = wrapAngle(targetBank - currentRoll);
 
-  // Pull positive elevator proportional to alignment with the target direction in the banked lift plane
-  const liftPull = errUp * 4.4 * gain + (Math.abs(horizOffset) > 0.25 && vertOffset > -0.25 ? Math.abs(horizOffset) * 0.35 : 0);
+  // Pull elevator smoothly toward target direction in the banked lift plane
+  const liftPull = errUp * 4.8 * gain + (Math.abs(combinedSide) > 0.18 && vertOffset > -0.28 ? Math.abs(combinedSide) * 0.42 : 0);
 
   return {
     pitchInput: clamp(liftPull, -1, 1),
-    rollInput: clamp(rollErr * 2.85 * gain, -1, 1),
-    yawInput: clamp(errRight * 2.1 * gain, -0.85, 0.85)
+    rollInput: clamp(rollErr * 4.6 * gain + errRight * 2.4 * gain, -1, 1),
+    yawInput: clamp(errRight * 2.6 * gain, -0.9, 0.9)
   };
 }

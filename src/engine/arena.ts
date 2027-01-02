@@ -479,7 +479,7 @@ export class DogfightArena {
     window.addEventListener('keyup', this.handleKeyUp);
     window.addEventListener('blur', this.handleWindowBlur);
     window.addEventListener('resize', this.handleResize);
-    this.canvas.addEventListener('mousemove', this.handleMouseMove);
+    window.addEventListener('mousemove', this.handleMouseMove);
     this.canvas.addEventListener('mousedown', this.handleMouseDown);
     window.addEventListener('mouseup', this.handleMouseUp);
     this.canvas.addEventListener('contextmenu', this.handleContextMenu);
@@ -491,7 +491,7 @@ export class DogfightArena {
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('blur', this.handleWindowBlur);
     window.removeEventListener('resize', this.handleResize);
-    this.canvas.removeEventListener('mousemove', this.handleMouseMove);
+    window.removeEventListener('mousemove', this.handleMouseMove);
     this.canvas.removeEventListener('mousedown', this.handleMouseDown);
     window.removeEventListener('mouseup', this.handleMouseUp);
     this.canvas.removeEventListener('contextmenu', this.handleContextMenu);
@@ -508,8 +508,28 @@ export class DogfightArena {
     this.sound.stopContinuous();
   };
 
+  private clampMouseToAimCircle(rawX: number, rawY: number): { x: number; y: number } {
+    const cx = this.width * 0.5;
+    const cy = this.height * 0.5;
+    const maxR = Math.max(80, Math.min(this.width, this.height) * 0.34);
+    let dx = rawX - cx;
+    let dy = rawY - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > maxR && dist > 1e-4) {
+      const s = maxR / dist;
+      dx *= s;
+      dy *= s;
+    }
+    const pad = 42;
+    return {
+      x: clamp(cx + dx, pad, Math.max(pad, this.width - pad)),
+      y: clamp(cy + dy, pad, Math.max(pad, this.height - pad))
+    };
+  }
+
   private handleResize = (): void => {
     this.resize();
+    this.mousePos = this.clampMouseToAimCircle(this.mousePos.x, this.mousePos.y);
   };
 
   private handleKeyDown = (e: KeyboardEvent): void => {
@@ -538,9 +558,11 @@ export class DogfightArena {
   };
 
   private handleMouseMove = (e: MouseEvent): void => {
+    if (!this.running) return;
     const rect = this.canvas.getBoundingClientRect();
-    this.mousePos.x = e.clientX - rect.left;
-    this.mousePos.y = e.clientY - rect.top;
+    const clamped = this.clampMouseToAimCircle(e.clientX - rect.left, e.clientY - rect.top);
+    this.mousePos.x = clamped.x;
+    this.mousePos.y = clamped.y;
   };
 
   private handleMouseDown = (e: MouseEvent): void => {
@@ -976,8 +998,6 @@ export class DogfightArena {
       this.sound.playCockpitWarning('pullup');
     } else if (this.aircraft.stalling) {
       this.sound.playCockpitWarning('stall');
-    } else if (this.aircraft.overGWarning) {
-      this.sound.playCockpitWarning('overg');
     }
 
     // Smooth Chase Camera spring follow + dynamic WEP FOV kick
