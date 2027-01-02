@@ -124,23 +124,9 @@ function headingLabel(deg: number): string {
 }
 
 export function renderHud3D(ctx: CanvasRenderingContext2D, p: RenderHud3DParams): void {
-  const { width, height, aircraft, config, time } = p;
-  const cx = width * 0.5;
-  const cy = height * 0.5;
+  const { width, height, time } = p;
 
-  // 1. Subtle High-G blackout tunnel vision vignette
-  if (Math.abs(aircraft.gLoad) > 7.4) {
-    const gRatio = clamp((Math.abs(aircraft.gLoad) - 7.4) / 3.4, 0, 0.72);
-    const vig = ctx.createRadialGradient(cx, cy, height * 0.22, cx, cy, Math.max(width, height) * 0.65);
-    vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
-    vig.addColorStop(1, aircraft.gLoad < 0 ? `rgba(140, 12, 24, ${gRatio * 0.75})` : `rgba(2, 6, 14, ${gRatio})`);
-    ctx.save();
-    ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, width, height);
-    ctx.restore();
-  }
-
-  // 2. DCS First-Person Glass Cockpit Canopy Framing (when in cockpit view)
+  // 1. First-Person Glass Cockpit Canopy Framing (when in cockpit view)
   if (p.cameraMode === 'cockpit') {
     drawCockpitCanopyFrame(ctx, width, height);
   }
@@ -568,13 +554,9 @@ function drawAirspeedTape(ctx: CanvasRenderingContext2D, p: RenderHud3DParams): 
   ctx.fillStyle = aircraft.wepActive ? '#f97316' : '#38bdf8';
   ctx.fillRect(abX + 1, abY + 1, ((abW - 2) * clamp(aircraft.afterburnerFuel, 0, 100)) / 100, 4);
 
-  // G-Force & AoA above tape
-  const gColor = aircraft.overGWarning ? HUD_RED : Math.abs(aircraft.gLoad) > 5.5 ? HUD_AMBER : HUD_GREEN;
-  setHudStyle(ctx, gColor, 1.2);
-  ctx.font = '700 12px ui-monospace, Consolas, monospace';
-  ctx.fillText(`${aircraft.gLoad.toFixed(1)} G`, tapeX - 2, topY - 40);
-
+  // AoA above tape (G-force telemetry removed)
   setHudStyle(ctx, aircraft.stalling ? HUD_RED : HUD_GREEN, 1.2);
+  ctx.font = '700 12px ui-monospace, Consolas, monospace';
   ctx.fillText(`α ${aircraft.aoaDeg.toFixed(1)}°`, tapeX - 2, topY - 25);
 
   ctx.restore();
@@ -892,9 +874,22 @@ function drawSeekerAndAimReticle(ctx: CanvasRenderingContext2D, p: RenderHud3DPa
     }
   }
 
-  // War Thunder Mouse-Aim Virtual Instructor White Circle + Nose Crosshair Tether
+  // Constrained Mouse Flight Aim Boundary Ring + Reticle (never falls off screen)
   if (mouseAim) {
     ctx.save();
+    const cx = p.width * 0.5;
+    const cy = p.height * 0.5;
+    const boundR = Math.max(80, Math.min(p.width, p.height) * 0.34);
+
+    // Subtle circular boundary guide showing the exact max mouse-aim radius
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 8]);
+    ctx.beginPath();
+    ctx.arc(cx, cy, boundR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
     const dist = Math.hypot(mouseX - bx, mouseY - by);
     if (dist > 14) {
       setHudStyle(ctx, 'rgba(255, 255, 255, 0.42)', 1.15);
@@ -910,7 +905,7 @@ function drawSeekerAndAimReticle(ctx: CanvasRenderingContext2D, p: RenderHud3DPa
     ctx.beginPath();
     ctx.arc(mouseX, mouseY, 19, 0, Math.PI * 2);
     ctx.stroke();
-    // 4 War Thunder ticks around aiming ring
+    // 4 crisp ticks around aiming ring
     ctx.beginPath();
     ctx.moveTo(mouseX - 26, mouseY);
     ctx.lineTo(mouseX - 16, mouseY);
@@ -1211,9 +1206,6 @@ function drawWarningsAndCallouts(ctx: CanvasRenderingContext2D, p: RenderHud3DPa
   }
   if (aircraft.stalling && flash) {
     drawWarningBadge('STALL · NOSE DOWN / THROTTLE UP', HUD_AMBER);
-  }
-  if (aircraft.overGWarning && flash) {
-    drawWarningBadge(`OVER-G · ${aircraft.gLoad.toFixed(1)}G`, HUD_AMBER);
   }
 
   // Tactical Combat Callout (FOX 2!, SPLASH ONE!, FLARE SPOOFED!, WAVE CLEAR!)
