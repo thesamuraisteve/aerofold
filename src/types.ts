@@ -275,10 +275,15 @@ export interface LeaderboardEntry {
   date: string;
 }
 
+import type { ControlBindings } from './controls.js';
+
 export interface UserSettings {
   muted: boolean;
   mouseAim: boolean;
   showFoldLines: boolean;
+  mouseSensitivity: number;
+  invertMouseY: boolean;
+  bindings: ControlBindings;
 }
 
 export interface HudSnapshot {

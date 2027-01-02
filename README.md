@@ -62,30 +62,32 @@ You have **three easy ways** to fix this:
 <summary><strong>Key Features</strong></summary>
 
 - Modular Paper Jet Hangar with 6 wing geometries, 6 tail stabilizers, 6 nose cones, 6 weapon bays, paper stocks, decals, and live aerodynamics radar chart.
-- True 3D War Thunder / DCS-style combat flight engine with energy-maneuverability physics (speed bleed in climbs, dive acceleration, G-load induced drag, and stalls).
-- Toggleable 3D Chase Camera and DCS Glass Cockpit HUD (`C`) featuring pitch ladder, bank arc, IAS/Mach tape, altitude/VSI tape, and heading compass.
-- Air-to-Air PPI Radar scope, dynamic gun lead pip, AIM-9F infrared seeker lock tones, Fox-2 homing missiles (`F`), and hot countermeasure flares (`X`).
-- Zero runtime dependencies, pure TypeScript + HTML5 Canvas + Web Audio synthesizer, with 33 unit tests.
+- True War Thunder-style Mouse Aim Virtual Instructor (enabled by default with horizon-stabilized chase camera, sensitivity slider, Invert Y toggle, and seamless manual keyboard override) plus full **Customizable Keybinds** modal.
+- Real-life modeled air-to-air missiles (**AIM-9X Sidewinder** Fox-2 IR, **AIM-120C AMRAAM** Fox-3 Active Radar BVR, and **AIM-7M Sparrow** Fox-1 SARH) with Boost/Sustain/Coast rocket phases, 3D Proportional Navigation guidance, Dynamic Launch Zone (DLZ) HUD, proximity fuzes, 3D cruciform missile bodies, and Flare + Chaff countermeasures.
+- Toggleable 3D Chase Camera and DCS Glass Cockpit HUD (`C`) featuring pitch ladder, bank arc, IAS/Mach tape, altitude/VSI tape, heading compass, and Air-to-Air PPI radar scope.
+- Zero runtime dependencies, pure TypeScript + HTML5 Canvas + Web Audio synthesizer, with 42 unit tests.
 
 </details>
 
 <details>
 <summary><strong>Flight Controls & Development Scripts</strong></summary>
 
-| Control | Action |
+| Control (Customizable via **⚙ Controls**) | Action |
 | :--- | :--- |
-| **Mouse / `W` `S` `A` `D`** | Pitch, roll, and instructor aim (toggle Stick vs Mouse-Aim with `V`) |
+| **Mouse** (default) / **`V`** | War Thunder Mouse Aim Virtual Instructor · Toggle Stick Mode |
+| **`W` `S` `A` `D`** | Manual pitch & roll override (pull hard Gs / barrel rolls) |
 | **`Q` / `E`** | Rudder yaw left / right |
-| **`Shift` / `Ctrl`** | Increase / decrease throttle (hold `Shift` at 100% for WEP afterburner) |
+| **`Shift` / `Ctrl`** | Throttle up (hold at 100% for WEP afterburner) / throttle down |
 | **`Space` / Left Click** | Fire nose cannon (aim at yellow lead pip) |
-| **`F` / Right Click** | Launch Fox-2 IR homing missile when seeker locks |
-| **`X`** | Deploy countermeasure flares to spoof incoming missiles |
-| **`C`** | Switch between 3D Chase Cam and DCS Cockpit HUD |
-| **`P`** | Pause sortie |
+| **`F` / Right Click** | Launch locked missile (`AIM-9X`, `AIM-120C`, or `AIM-7M`) |
+| **`R`** | Cycle air-to-air missile rack (`AIM-9X` / `AIM-120C` / `AIM-7M`) |
+| **`X`** | Deploy Flares + Radar Chaff countermeasures |
+| **`C`** | Switch between 3D Chase Cam and DCS Glass Cockpit HUD |
+| **`P`** | Pause sortie & open Controls customizer |
 
 ```bash
 npm run build      # Compile TypeScript and bundle assets/app.js
-npm test           # Run all 33 physics, radar, and aerodynamics tests
+npm test           # Run all 42 physics, missile PN, radar, and control tests
 ```
 
 </details>

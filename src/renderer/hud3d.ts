@@ -1,3 +1,4 @@
+import { type ControlBindings, formatKeyCodeLabel } from '../controls.js';
 import {
   type AircraftState3D,
   type Flight3DConfig,
@@ -9,6 +10,12 @@ import {
   speedOfSoundAtAltitude,
   yawToHeadingDeg
 } from '../engine/flight3d.js';
+import {
+  MISSILE_ORDER,
+  MISSILE_SPECS,
+  type MissileArchetypeId,
+  evaluateMissileDlz
+} from '../engine/missiles.js';
 import type { WeaponId } from '../types.js';
 
 export type CameraMode = 'chase' | 'cockpit';
@@ -61,8 +68,12 @@ export interface RenderHud3DParams {
   maxHp: number;
   missiles: number;
   maxMissiles: number;
+  selectedMissile: MissileArchetypeId;
+  missileLoadout: Record<MissileArchetypeId, number>;
+  lockedTargetRangeM: number | null;
   flares: number;
   maxFlares: number;
+  bindings: ControlBindings;
   seekerState: SeekerLockState;
   seekerLockProgress: number;
   lockedTargetId: number | null;
@@ -794,23 +805,63 @@ function drawTargetSymbology(ctx: CanvasRenderingContext2D, p: RenderHud3DParams
 }
 
 function drawSeekerAndAimReticle(ctx: CanvasRenderingContext2D, p: RenderHud3DParams): void {
-  const { boresightScreen, seekerState, seekerLockProgress, missiles, mouseAim, mouseX, mouseY, time } = p;
+  const {
+    boresightScreen,
+    seekerState,
+    seekerLockProgress,
+    selectedMissile,
+    missileLoadout,
+    lockedTargetRangeM,
+    bindings,
+    mouseAim,
+    mouseX,
+    mouseY,
+    time
+  } = p;
   const bx = boresightScreen.x;
   const by = boresightScreen.y;
+  const spec = MISSILE_SPECS[selectedMissile];
+  const selectedAmmo = missileLoadout[selectedMissile] ?? 0;
+  const launchKey = formatKeyCodeLabel(bindings.launchMissile);
 
   ctx.save();
-  // AIM-9F Sidewinder IR Seeker Ring centered on boresight
-  if (missiles > 0) {
-    const outerR = 64;
+  // Real-life Missile Seeker Ring (IR / Active Radar / Semi-Active Radar) centered on boresight
+  if (selectedAmmo > 0) {
+    const outerR = spec.guidance === 'ir' ? 68 : spec.guidance === 'arh' ? 58 : 52;
+    const dlz = lockedTargetRangeM !== null ? evaluateMissileDlz(selectedMissile, lockedTargetRangeM) : null;
+
     if (seekerState === 'locked') {
-      const pulse = 1 + Math.sin(time * 18) * 0.05;
-      setHudStyle(ctx, HUD_RED, 2.0);
+      const pulse = 1 + Math.sin(time * 18) * 0.045;
+      const lockCol = dlz && !dlz.inMaxRange ? HUD_AMBER : HUD_RED;
+      setHudStyle(ctx, lockCol, 2.0);
       ctx.beginPath();
       ctx.arc(bx, by, outerR * 0.72 * pulse, 0, Math.PI * 2);
       ctx.stroke();
+
+      // Dynamic Launch Zone (DLZ) Range Bar on right side of seeker
+      if (dlz && lockedTargetRangeM !== null) {
+        const barX = bx + outerR * 0.92;
+        const barH = 66;
+        const barY = by - barH * 0.5;
+        ctx.strokeStyle = HUD_GREEN_DIM;
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(barX, barY, 7, barH);
+        // No-escape zone shaded block
+        const rneRatio = clamp(1 - spec.noEscapeRangeM / spec.maxRangeM, 0.2, 0.8);
+        ctx.fillStyle = 'rgba(255, 77, 94, 0.35)';
+        ctx.fillRect(barX + 1, barY + barH * rneRatio, 5, barH * (1 - rneRatio) - 1);
+        // Target range caret
+        const caretY = barY + barH * clamp(lockedTargetRangeM / spec.maxRangeM, 0, 1);
+        ctx.fillStyle = dlz.inNoEscape ? HUD_RED : HUD_GREEN;
+        ctx.fillRect(barX - 4, caretY - 2, 15, 4);
+      }
+
       ctx.font = '800 10px ui-monospace, Consolas, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('IR LOCK · FOX 2 [F]', bx, by + outerR * 0.72 + 16);
+      const cue = dlz?.inNoEscape
+        ? `SHOOT · ${spec.code} ${spec.foxCall} [${launchKey}]`
+        : `${spec.guidance.toUpperCase()} LOCK · ${spec.code} [${launchKey}]`;
+      ctx.fillText(cue, bx, by + outerR * 0.72 + 16);
     } else if (seekerState === 'locking') {
       setHudStyle(ctx, HUD_AMBER, 1.6);
       ctx.setLineDash([6, 4]);
@@ -818,14 +869,19 @@ function drawSeekerAndAimReticle(ctx: CanvasRenderingContext2D, p: RenderHud3DPa
       ctx.arc(bx, by, outerR * (1 - seekerLockProgress * 0.25), 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
-      // Progress sweep arc
       ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.arc(bx, by, outerR * (1 - seekerLockProgress * 0.25) - 5, -Math.PI * 0.5, -Math.PI * 0.5 + seekerLockProgress * Math.PI * 2);
+      ctx.arc(
+        bx,
+        by,
+        outerR * (1 - seekerLockProgress * 0.25) - 5,
+        -Math.PI * 0.5,
+        -Math.PI * 0.5 + seekerLockProgress * Math.PI * 2
+      );
       ctx.stroke();
       ctx.font = '700 10px ui-monospace, Consolas, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(`SEEKING ${Math.round(seekerLockProgress * 100)}%`, bx, by + outerR + 12);
+      ctx.fillText(`${spec.code} SEEKING ${Math.round(seekerLockProgress * 100)}%`, bx, by + outerR + 12);
     } else {
       setHudStyle(ctx, HUD_GREEN_FAINT, 1.1);
       ctx.setLineDash([5, 7]);
@@ -836,34 +892,37 @@ function drawSeekerAndAimReticle(ctx: CanvasRenderingContext2D, p: RenderHud3DPa
     }
   }
 
-  // War Thunder Mouse-Aim Virtual Instructor White Reticle
+  // War Thunder Mouse-Aim Virtual Instructor White Circle + Nose Crosshair Tether
   if (mouseAim) {
     ctx.save();
-    setHudStyle(ctx, 'rgba(255, 255, 255, 0.45)', 1.1);
-    ctx.setLineDash([3, 5]);
-    ctx.beginPath();
-    ctx.moveTo(bx, by);
-    ctx.lineTo(mouseX, mouseY);
-    ctx.stroke();
-    ctx.setLineDash([]);
+    const dist = Math.hypot(mouseX - bx, mouseY - by);
+    if (dist > 14) {
+      setHudStyle(ctx, 'rgba(255, 255, 255, 0.42)', 1.15);
+      ctx.setLineDash([3, 5]);
+      ctx.beginPath();
+      ctx.moveTo(bx, by);
+      ctx.lineTo(mouseX, mouseY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
 
-    setHudStyle(ctx, '#ffffff', 1.6);
+    setHudStyle(ctx, '#ffffff', 1.75);
     ctx.beginPath();
-    ctx.arc(mouseX, mouseY, 17, 0, Math.PI * 2);
+    ctx.arc(mouseX, mouseY, 19, 0, Math.PI * 2);
     ctx.stroke();
-    // 4 crisp ticks around mouse aim circle
+    // 4 War Thunder ticks around aiming ring
     ctx.beginPath();
-    ctx.moveTo(mouseX - 23, mouseY);
-    ctx.lineTo(mouseX - 15, mouseY);
-    ctx.moveTo(mouseX + 15, mouseY);
-    ctx.lineTo(mouseX + 23, mouseY);
-    ctx.moveTo(mouseX, mouseY - 23);
-    ctx.lineTo(mouseX, mouseY - 15);
-    ctx.moveTo(mouseX, mouseY + 15);
-    ctx.lineTo(mouseX, mouseY + 23);
+    ctx.moveTo(mouseX - 26, mouseY);
+    ctx.lineTo(mouseX - 16, mouseY);
+    ctx.moveTo(mouseX + 16, mouseY);
+    ctx.lineTo(mouseX + 26, mouseY);
+    ctx.moveTo(mouseX, mouseY - 26);
+    ctx.lineTo(mouseX, mouseY - 16);
+    ctx.moveTo(mouseX, mouseY + 16);
+    ctx.lineTo(mouseX, mouseY + 26);
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(mouseX, mouseY, 2, 0, Math.PI * 2);
+    ctx.arc(mouseX, mouseY, 2.2, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
@@ -1016,14 +1075,35 @@ function drawPpiRadarScope(ctx: CanvasRenderingContext2D, p: RenderHud3DParams):
 }
 
 function drawWeaponsStatusPanel(ctx: CanvasRenderingContext2D, p: RenderHud3DParams): void {
-  const { height, weaponType, hp, maxHp, missiles, maxMissiles, flares, maxFlares, cameraMode, mouseAim } = p;
+  const {
+    height,
+    weaponType,
+    hp,
+    maxHp,
+    selectedMissile,
+    missileLoadout,
+    flares,
+    maxFlares,
+    cameraMode,
+    mouseAim,
+    bindings
+  } = p;
   const x = 22;
-  const panelW = 222;
-  const panelH = 128;
+  const panelW = 264;
+  const panelH = 148;
   const y = height - panelH - 22;
+  const spec = MISSILE_SPECS[selectedMissile];
+  const selAmmo = missileLoadout[selectedMissile] ?? 0;
+
+  const fireKey = formatKeyCodeLabel(bindings.fireCannon);
+  const mslKey = formatKeyCodeLabel(bindings.launchMissile);
+  const cycKey = formatKeyCodeLabel(bindings.cycleMissile);
+  const cmKey = formatKeyCodeLabel(bindings.deployCountermeasures);
+  const camKey = formatKeyCodeLabel(bindings.toggleCamera);
+  const aimKey = formatKeyCodeLabel(bindings.toggleAimMode);
 
   ctx.save();
-  ctx.fillStyle = 'rgba(4, 18, 16, 0.72)';
+  ctx.fillStyle = 'rgba(4, 18, 16, 0.76)';
   ctx.strokeStyle = HUD_GREEN_DIM;
   ctx.lineWidth = 1.3;
   ctx.fillRect(x, y, panelW, panelH);
@@ -1048,41 +1128,53 @@ function drawWeaponsStatusPanel(ctx: CanvasRenderingContext2D, p: RenderHud3DPar
   // Primary Cannon Pod
   ctx.textAlign = 'left';
   setHudStyle(ctx, HUD_GREEN, 1);
-  ctx.fillText(`GUN: ${weaponShortLabel(weaponType)}`, x + 10, y + 41);
+  ctx.fillText(`GUN: ${weaponShortLabel(weaponType)}`, x + 10, y + 40);
   ctx.textAlign = 'right';
-  ctx.fillText('[SPACE/LMB]', x + panelW - 10, y + 41);
+  ctx.fillText(`[${fireKey}/LMB]`, x + panelW - 10, y + 40);
 
-  // AIM-9F FOX-2 IR Missiles
+  // Selected Real-Life Missile Rack + Cycle Hint
   ctx.textAlign = 'left';
-  const mCol = missiles > 0 ? HUD_AMBER : HUD_RED;
+  const mCol = selAmmo > 0 ? HUD_AMBER : HUD_RED;
   setHudStyle(ctx, mCol, 1);
-  ctx.fillText(`FOX-2 IR: ${missiles}/${maxMissiles}`, x + 10, y + 60);
+  ctx.fillText(`${spec.code} (${spec.foxCall}): ${selAmmo}`, x + 10, y + 59);
   ctx.textAlign = 'right';
-  ctx.fillText('[F / RMB]', x + panelW - 10, y + 60);
+  ctx.fillText(`[${mslKey}/RMB]`, x + panelW - 10, y + 59);
 
-  // Missile pips
-  for (let i = 0; i < Math.min(maxMissiles, 10); i++) {
-    const px = x + 12 + i * 14;
-    const py = y + 76;
-    ctx.fillStyle = i < missiles ? HUD_AMBER : 'rgba(148, 163, 184, 0.25)';
-    ctx.fillRect(px, py, 9, 4);
+  // 3 Missile archetype pills (AIM-9X | AIM-120C | AIM-7M)
+  ctx.font = '700 9.5px ui-monospace, Consolas, monospace';
+  let pillX = x + 10;
+  for (const id of MISSILE_ORDER) {
+    const s = MISSILE_SPECS[id];
+    const cnt = missileLoadout[id] ?? 0;
+    const isSel = id === selectedMissile;
+    const wPill = 76;
+    ctx.fillStyle = isSel ? 'rgba(251, 191, 36, 0.22)' : 'rgba(15, 23, 42, 0.65)';
+    ctx.strokeStyle = isSel ? HUD_AMBER : 'rgba(148, 163, 184, 0.28)';
+    ctx.lineWidth = isSel ? 1.4 : 1;
+    ctx.fillRect(pillX, y + 76, wPill, 18);
+    ctx.strokeRect(pillX, y + 76, wPill, 18);
+    ctx.fillStyle = cnt > 0 ? (isSel ? '#fde68a' : '#cbd5e1') : '#64748b';
+    ctx.textAlign = 'center';
+    ctx.fillText(`${s.code.replace('AIM-', '')} x${cnt}`, pillX + wPill * 0.5, y + 81);
+    pillX += wPill + 7;
   }
 
-  // Countermeasure Flares
+  // Countermeasures (Flares + Chaff)
+  ctx.font = '700 11px ui-monospace, Consolas, monospace';
   ctx.textAlign = 'left';
   setHudStyle(ctx, flares > 0 ? '#fde047' : HUD_RED, 1);
-  ctx.fillText(`FLARES: ${flares}/${maxFlares}`, x + 10, y + 89);
+  ctx.fillText(`FLARE+CHAFF: ${flares}/${maxFlares}`, x + 10, y + 102);
   ctx.textAlign = 'right';
-  ctx.fillText('[X]', x + panelW - 10, y + 89);
+  ctx.fillText(`[${cmKey}]`, x + panelW - 10, y + 102);
 
   // Mode hints
   ctx.textAlign = 'left';
   setHudStyle(ctx, HUD_GREEN_DIM, 1);
-  ctx.font = '700 10px ui-monospace, Consolas, monospace';
+  ctx.font = '700 9.5px ui-monospace, Consolas, monospace';
   ctx.fillText(
-    `CAM:${cameraMode === 'chase' ? 'CHASE' : 'COCKPIT'} [C] · ${mouseAim ? 'MOUSE' : 'STICK'} [V]`,
+    `CYCLE [${cycKey}] · CAM:${cameraMode === 'chase' ? 'CHASE' : 'COCKPIT'} [${camKey}] · ${mouseAim ? 'WT MOUSE' : 'STICK'} [${aimKey}]`,
     x + 10,
-    y + 109
+    y + 124
   );
 
   ctx.restore();
@@ -1112,7 +1204,8 @@ function drawWarningsAndCallouts(ctx: CanvasRenderingContext2D, p: RenderHud3DPa
   };
 
   if (incomingMissiles.length > 0 && flash) {
-    drawWarningBadge('⚠ MISSILE WARNING — POP FLARES [X] ⚠', HUD_RED);
+    const cmKey = formatKeyCodeLabel(p.bindings.deployCountermeasures);
+    drawWarningBadge(`⚠ MISSILE WARNING — FLARE/CHAFF [${cmKey}] ⚠`, HUD_RED);
   }
   if (aircraft.pullUpWarning && flash) {
     drawWarningBadge('PULL UP · TERRAIN', HUD_RED);

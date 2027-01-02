@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createDefaultBlueprint } from '../src/catalog.js';
+import { createDefaultControlBindings } from '../src/controls.js';
 import {
   deleteBlueprintFromHangar,
   loadActiveBlueprint,
@@ -49,8 +50,16 @@ describe('Hangar & Leaderboard local persistence', () => {
     saveActiveBlueprint(bp, store);
     expect(loadActiveBlueprint(store)?.wing).toBe('swept-delta');
 
-    saveSettings({ muted: true, mouseAim: true, showFoldLines: false }, store);
-    expect(loadSettings(store)).toEqual({ muted: true, mouseAim: true, showFoldLines: false });
+    const customSettings = {
+      muted: true,
+      mouseAim: true,
+      showFoldLines: false,
+      mouseSensitivity: 1.4,
+      invertMouseY: true,
+      bindings: { ...createDefaultControlBindings(), launchMissile: 'KeyG' }
+    };
+    saveSettings(customSettings, store);
+    expect(loadSettings(store)).toEqual(customSettings);
   });
 
   it('sorts leaderboard scores descending and caps entries at top 10', () => {
@@ -82,6 +91,13 @@ describe('Hangar & Leaderboard local persistence', () => {
 
     expect(loadSavedBlueprints(store)).toEqual([]);
     expect(loadLeaderboard(store)).toEqual([]);
-    expect(loadSettings(store)).toEqual({ muted: false, mouseAim: false, showFoldLines: true });
+    expect(loadSettings(store)).toEqual({
+      muted: false,
+      mouseAim: true,
+      showFoldLines: true,
+      mouseSensitivity: 1.0,
+      invertMouseY: false,
+      bindings: createDefaultControlBindings()
+    });
   });
 });
