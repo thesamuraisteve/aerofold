@@ -1100,7 +1100,6 @@ function drawWeaponsStatusPanel(ctx: CanvasRenderingContext2D, p: RenderHud3DPar
   const cycKey = formatKeyCodeLabel(bindings.cycleMissile);
   const cmKey = formatKeyCodeLabel(bindings.deployCountermeasures);
   const camKey = formatKeyCodeLabel(bindings.toggleCamera);
-  const aimKey = formatKeyCodeLabel(bindings.toggleAimMode);
 
   ctx.save();
   ctx.fillStyle = 'rgba(4, 18, 16, 0.76)';
@@ -1172,7 +1171,7 @@ function drawWeaponsStatusPanel(ctx: CanvasRenderingContext2D, p: RenderHud3DPar
   setHudStyle(ctx, HUD_GREEN_DIM, 1);
   ctx.font = '700 9.5px ui-monospace, Consolas, monospace';
   ctx.fillText(
-    `CYCLE [${cycKey}] · CAM:${cameraMode === 'chase' ? 'CHASE' : 'COCKPIT'} [${camKey}] · ${mouseAim ? 'WT MOUSE' : 'STICK'} [${aimKey}]`,
+    `CYCLE [${cycKey}] · CAM:${cameraMode === 'chase' ? 'CHASE' : 'COCKPIT'} [${camKey}] · MOUSE FLIGHT`,
     x + 10,
     y + 124
   );

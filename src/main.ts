@@ -26,20 +26,16 @@ function bootstrap(): void {
   const controlsOverlay = document.getElementById('controls-overlay')!;
   const controlsGrid = document.getElementById('controls-bindings-grid')!;
   const rebindStatus = document.getElementById('controls-rebind-status')!;
-  const ctrlMouseAim = document.getElementById('ctrl-mouse-aim') as HTMLInputElement;
   const ctrlInvertY = document.getElementById('ctrl-invert-y') as HTMLInputElement;
   const ctrlMouseSens = document.getElementById('ctrl-mouse-sens') as HTMLInputElement;
   const ctrlSensVal = document.getElementById('ctrl-sens-val')!;
   let listeningAction: ControlAction | null = null;
 
   const muteBtn = document.getElementById('btn-toggle-mute')!;
-  const mouseAimBtn = document.getElementById('btn-toggle-mouse')!;
   const arenaMuteBtn = document.getElementById('arena-btn-mute')!;
-  const arenaMouseBtn = document.getElementById('arena-btn-mouse')!;
   const arenaCamBtn = document.getElementById('arena-btn-cam');
 
   const renderControlsModal = () => {
-    ctrlMouseAim.checked = settings.mouseAim;
     ctrlInvertY.checked = settings.invertMouseY;
     ctrlMouseSens.value = settings.mouseSensitivity.toFixed(1);
     ctrlSensVal.textContent = `${settings.mouseSensitivity.toFixed(1)}x`;
@@ -84,8 +80,8 @@ function bootstrap(): void {
       const b = settings.bindings;
       const k = (code: string) => `<kbd>${formatKeyCodeLabel(code)}</kbd>`;
       guideList.innerHTML = `
-        <li><span class="ctrl-keys">Mouse · ${k(b.toggleAimMode)}</span><span class="ctrl-action">War Thunder Mouse Aim · Stick Toggle</span></li>
-        <li><span class="ctrl-keys">${k(b.pitchDown)}/${k(b.pitchUp)} · ${k(b.rollLeft)}/${k(b.rollRight)}</span><span class="ctrl-action">Manual Pitch · Roll Override</span></li>
+        <li><span class="ctrl-keys">Mouse</span><span class="ctrl-action">Smooth Mouse Flight Aiming</span></li>
+        <li><span class="ctrl-keys">${k(b.pitchDown)}/${k(b.pitchUp)} · ${k(b.rollLeft)}/${k(b.rollRight)}</span><span class="ctrl-action">Independent Pitch · Roll Override</span></li>
         <li><span class="ctrl-keys">${k(b.throttleUp)}/${k(b.throttleDown)} · ${k(b.yawLeft)}/${k(b.yawRight)}</span><span class="ctrl-action">Throttle/WEP · Rudder Yaw</span></li>
         <li><span class="ctrl-keys">${k(b.fireCannon)}/LMB · ${k(b.launchMissile)}/RMB · ${k(b.cycleMissile)}</span><span class="ctrl-action">Cannon · AIM-9X/120C/7M · Cycle</span></li>
         <li><span class="ctrl-keys">${k(b.deployCountermeasures)} CM · ${k(b.toggleCamera)} Cam · ${k(b.pause)} Pause</span><span class="ctrl-action">Flares+Chaff · Cockpit · Pause</span></li>
@@ -94,24 +90,19 @@ function bootstrap(): void {
   };
 
   const syncSettingsUi = () => {
+    settings.mouseAim = true;
     const muteLabel = settings.muted ? '🔇 Audio Off' : '🔊 Audio On';
     muteBtn.textContent = muteLabel;
     muteBtn.setAttribute('aria-pressed', String(!settings.muted));
     arenaMuteBtn.textContent = settings.muted ? '🔇' : '🔊';
     arenaMuteBtn.setAttribute('aria-pressed', String(!settings.muted));
-    const mouseLabel = settings.mouseAim ? '🖱 WT Mouse Aim: ON' : '⌨ Stick Aim';
-    mouseAimBtn.textContent = mouseLabel;
-    mouseAimBtn.setAttribute('aria-pressed', String(settings.mouseAim));
-    const aimKey = formatKeyCodeLabel(settings.bindings.toggleAimMode);
     const camKey = formatKeyCodeLabel(settings.bindings.toggleCamera);
-    arenaMouseBtn.textContent = settings.mouseAim ? `🖱 WT Mouse [${aimKey}]` : `⌨ Stick [${aimKey}]`;
-    arenaMouseBtn.setAttribute('aria-pressed', String(settings.mouseAim));
     if (arenaCamBtn) {
       arenaCamBtn.textContent = arena.getCameraMode() === 'cockpit' ? `🛩 Cockpit [${camKey}]` : `🎥 Chase [${camKey}]`;
     }
     sound.setMuted(settings.muted);
     arena.setOptions({
-      mouseAim: settings.mouseAim,
+      mouseAim: true,
       showFoldLines: settings.showFoldLines,
       mouseSensitivity: settings.mouseSensitivity,
       invertMouseY: settings.invertMouseY,
@@ -127,13 +118,9 @@ function bootstrap(): void {
     onHudUpdate: (hud) => updateArenaHud(hud),
     onCameraModeChange: (mode) => {
       if (arenaCamBtn) {
-        arenaCamBtn.textContent = mode === 'cockpit' ? '🛩 Cockpit [C]' : '🎥 Chase [C]';
+        const camKey = formatKeyCodeLabel(settings.bindings.toggleCamera);
+        arenaCamBtn.textContent = mode === 'cockpit' ? `🛩 Cockpit [${camKey}]` : `🎥 Chase [${camKey}]`;
       }
-    },
-    onMouseAimToggle: () => {
-      settings.mouseAim = !settings.mouseAim;
-      syncSettingsUi();
-      sound.playFoldClick();
     },
     onGameOver: (res) => {
       recordScore({
@@ -200,16 +187,9 @@ function bootstrap(): void {
     syncSettingsUi();
     if (!settings.muted) sound.playFoldClick();
   };
-  const toggleMouseAim = () => {
-    settings.mouseAim = !settings.mouseAim;
-    syncSettingsUi();
-    sound.playFoldClick();
-  };
 
   muteBtn.addEventListener('click', toggleMute);
   arenaMuteBtn.addEventListener('click', toggleMute);
-  mouseAimBtn.addEventListener('click', toggleMouseAim);
-  arenaMouseBtn.addEventListener('click', toggleMouseAim);
   arenaCamBtn?.addEventListener('click', () => {
     arena.toggleCameraMode();
   });
@@ -254,10 +234,6 @@ function bootstrap(): void {
   document.getElementById('btn-close-controls')?.addEventListener('click', closeControlsModal);
   document.getElementById('btn-close-controls-bottom')?.addEventListener('click', closeControlsModal);
 
-  ctrlMouseAim.addEventListener('change', () => {
-    settings.mouseAim = ctrlMouseAim.checked;
-    syncSettingsUi();
-  });
   ctrlInvertY.addEventListener('change', () => {
     settings.invertMouseY = ctrlInvertY.checked;
     syncSettingsUi();
@@ -272,7 +248,7 @@ function bootstrap(): void {
     settings.mouseSensitivity = 1.0;
     settings.invertMouseY = false;
     listeningAction = null;
-    rebindStatus.textContent = 'Restored default War Thunder Mouse Aim & keybinds.';
+    rebindStatus.textContent = 'Restored default Mouse Flight & keybinds.';
     syncSettingsUi();
     sound.playFoldClick();
   });

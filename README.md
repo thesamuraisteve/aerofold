@@ -1,6 +1,6 @@
 # AeroFold
 
-Paper plane jet builder and War Thunder / DCS-style 3D web combat flight simulator.
+Paper plane jet builder and 3D web combat flight simulator with smooth Mouse Flight controls and real-life air-to-air missiles.
 
 **[Launch Live App](https://thesamuraisteve.github.io/aerofold/)** · [Report a Bug](https://github.com/thesamuraisteve/aerofold/issues) · [MIT License](LICENSE) · Zero Runtime Dependencies
 
@@ -62,9 +62,9 @@ You have **three easy ways** to fix this:
 <summary><strong>Key Features</strong></summary>
 
 - Modular Paper Jet Hangar with 6 wing geometries, 6 tail stabilizers, 6 nose cones, 6 weapon bays, paper stocks, decals, and live aerodynamics radar chart.
-- True War Thunder-style Mouse Aim Virtual Instructor (enabled by default with horizon-stabilized chase camera, sensitivity slider, Invert Y toggle, and seamless manual keyboard override) plus full **Customizable Keybinds** modal.
+- Smooth **Mouse Flight** virtual instructor (sole unified flight mode with horizon-stabilized chase camera, independent per-axis keyboard pitch/roll/yaw overrides that never block each other, sensitivity slider, Invert Y toggle) plus a full **Customizable Keybinds** modal.
 - Real-life modeled air-to-air missiles (**AIM-9X Sidewinder** Fox-2 IR, **AIM-120C AMRAAM** Fox-3 Active Radar BVR, and **AIM-7M Sparrow** Fox-1 SARH) with Boost/Sustain/Coast rocket phases, 3D Proportional Navigation guidance, Dynamic Launch Zone (DLZ) HUD, proximity fuzes, 3D cruciform missile bodies, and Flare + Chaff countermeasures.
-- Toggleable 3D Chase Camera and DCS Glass Cockpit HUD (`C`) featuring pitch ladder, bank arc, IAS/Mach tape, altitude/VSI tape, heading compass, and Air-to-Air PPI radar scope.
+- Toggleable 3D Chase Camera and First-Person Glass Cockpit HUD (`C`) featuring pitch ladder, bank arc, IAS/Mach tape, altitude/VSI tape, heading compass, and Air-to-Air PPI radar scope.
 - Zero runtime dependencies, pure TypeScript + HTML5 Canvas + Web Audio synthesizer, with 42 unit tests.
 
 </details>
@@ -74,8 +74,8 @@ You have **three easy ways** to fix this:
 
 | Control (Customizable via **⚙ Controls**) | Action |
 | :--- | :--- |
-| **Mouse** (default) / **`V`** | War Thunder Mouse Aim Virtual Instructor · Toggle Stick Mode |
-| **`W` `S` `A` `D`** | Manual pitch & roll override (pull hard Gs / barrel rolls) |
+| **Mouse** | Smooth Mouse Flight steering (always active) |
+| **`W` `S` `A` `D`** | Independent pitch & roll overrides (never block other axes) |
 | **`Q` / `E`** | Rudder yaw left / right |
 | **`Shift` / `Ctrl`** | Throttle up (hold at 100% for WEP afterburner) / throttle down |
 | **`Space` / Left Click** | Fire nose cannon (aim at yellow lead pip) |

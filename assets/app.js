@@ -710,8 +710,7 @@ var CONTROL_ACTION_LIST = [
   { action: "launchMissile", label: "Launch Air-to-Air Missile", category: "Weapons & Countermeasures", description: "Fire locked Fox-1/2/3 missile (also Right Click)" },
   { action: "cycleMissile", label: "Cycle Missile Type", category: "Weapons & Countermeasures", description: "Switch AIM-9X / AIM-120C / AIM-7M" },
   { action: "deployCountermeasures", label: "Deploy Flares & Chaff", category: "Weapons & Countermeasures", description: "Eject IR flares + radar chaff bundle" },
-  { action: "toggleCamera", label: "Switch Chase / Cockpit", category: "View & Systems", description: "Toggle 3D Chase Cam and DCS Glass Cockpit" },
-  { action: "toggleAimMode", label: "Switch Mouse / Stick Aim", category: "View & Systems", description: "Toggle War Thunder Mouse Aim vs Manual Stick" },
+  { action: "toggleCamera", label: "Switch Chase / Cockpit", category: "View & Systems", description: "Toggle 3D Chase Cam and First-Person Cockpit HUD" },
   { action: "pause", label: "Pause Sortie", category: "View & Systems", description: "Pause flight and open tactical menu" }
 ];
 var DEFAULT_CONTROL_BINDINGS = {
@@ -728,7 +727,6 @@ var DEFAULT_CONTROL_BINDINGS = {
   cycleMissile: "KeyR",
   deployCountermeasures: "KeyX",
   toggleCamera: "KeyC",
-  toggleAimMode: "KeyV",
   pause: "KeyP"
 };
 function createDefaultControlBindings() {
@@ -2721,7 +2719,6 @@ function drawWeaponsStatusPanel(ctx, p) {
   const cycKey = formatKeyCodeLabel(bindings.cycleMissile);
   const cmKey = formatKeyCodeLabel(bindings.deployCountermeasures);
   const camKey = formatKeyCodeLabel(bindings.toggleCamera);
-  const aimKey = formatKeyCodeLabel(bindings.toggleAimMode);
   ctx.save();
   ctx.fillStyle = "rgba(4, 18, 16, 0.76)";
   ctx.strokeStyle = HUD_GREEN_DIM;
@@ -2779,7 +2776,7 @@ function drawWeaponsStatusPanel(ctx, p) {
   setHudStyle(ctx, HUD_GREEN_DIM, 1);
   ctx.font = "700 9.5px ui-monospace, Consolas, monospace";
   ctx.fillText(
-    `CYCLE [${cycKey}] \xB7 CAM:${cameraMode === "chase" ? "CHASE" : "COCKPIT"} [${camKey}] \xB7 ${mouseAim ? "WT MOUSE" : "STICK"} [${aimKey}]`,
+    `CYCLE [${cycKey}] \xB7 CAM:${cameraMode === "chase" ? "CHASE" : "COCKPIT"} [${camKey}] \xB7 MOUSE FLIGHT`,
     x + 10,
     y + 124
   );
@@ -3384,8 +3381,6 @@ var DogfightArena = class {
         this.cycleSelectedMissile();
       } else if (matchesBinding(code, this.bindings.deployCountermeasures)) {
         this.tryPopFlares();
-      } else if (matchesBinding(code, this.bindings.toggleAimMode)) {
-        this.callbacks.onMouseAimToggle?.();
       }
     };
     this.handleKeyUp = (e) => {
@@ -3449,7 +3444,7 @@ var DogfightArena = class {
     this.cameraMode = this.cameraMode === "chase" ? "cockpit" : "chase";
     this.sound.playFoldClick();
     this.triggerCallout(
-      this.cameraMode === "cockpit" ? "DCS GLASS COCKPIT VIEW" : "3D CHASE CAMERA",
+      this.cameraMode === "cockpit" ? "COCKPIT HUD VIEW" : "3D CHASE CAMERA",
       "#42ff87",
       1.3
     );
@@ -3798,8 +3793,7 @@ var DogfightArena = class {
       );
       return { camPos: camPos2, camBasis: planeBasis };
     }
-    const chaseRollFactor = this.mouseAim ? 0.14 : 0.42;
-    const camBasis = computeBasisFromEuler(this.camYaw, this.camPitch, this.camRoll * chaseRollFactor);
+    const camBasis = computeBasisFromEuler(this.camYaw, this.camPitch, this.camRoll * 0.14);
     const trailDist = this.aircraft.wepActive ? 35 : 31;
     const liftHeight = 7.4;
     const camPos = add3(
@@ -3866,30 +3860,23 @@ var DogfightArena = class {
     const keyThrottleDown = isActionPressed(this.keys, this.bindings, "throttleDown");
     const wantsWep = keyThrottleUp && this.aircraft.throttle >= 0.96;
     const wantsFire = isActionPressed(this.keys, this.bindings, "fireCannon") || this.mouseLeftDown;
-    let rollInput = (keyRollRight ? 1 : 0) - (keyRollLeft ? 1 : 0);
-    let pitchInput = (keyPitchUp ? 1 : 0) - (keyPitchDown ? 1 : 0);
-    let yawInput = (keyYawRight ? 1 : 0) - (keyYawLeft ? 1 : 0);
+    let manualRoll = (keyRollRight ? 1 : 0) - (keyRollLeft ? 1 : 0);
+    let manualPitch = (keyPitchUp ? 1 : 0) - (keyPitchDown ? 1 : 0);
+    let manualYaw = (keyYawRight ? 1 : 0) - (keyYawLeft ? 1 : 0);
     const throttleDelta = (keyThrottleUp ? 1 : 0) - (keyThrottleDown ? 1 : 0);
-    const manualStickActive = rollInput !== 0 || pitchInput !== 0;
-    if (this.mouseAim && !manualStickActive) {
-      const { camBasis } = this.getCameraTransform();
-      const focal = this.height * 0.5 / Math.tan(this.currentFovRad * 0.5);
-      const nx = (this.mousePos.x - this.width * 0.5) / focal * this.mouseSensitivity;
-      const rawNy = -((this.mousePos.y - this.height * 0.5) / focal) * this.mouseSensitivity;
-      const ny = this.invertMouseY ? -rawNy : rawNy;
-      const desiredDir = normalize3(
-        add3(camBasis.forward, add3(scale3(camBasis.right, nx), scale3(camBasis.up, ny)))
-      );
-      const planeBasis = computeBasisFromEuler(this.aircraft.yaw, this.aircraft.pitch, this.aircraft.roll);
-      const instr = computeVirtualInstructorInputs(planeBasis, desiredDir, this.aircraft.roll, this.mouseSensitivity);
-      pitchInput = instr.pitchInput;
-      rollInput = instr.rollInput;
-      if (yawInput === 0) yawInput = instr.yawInput;
-    } else if (!manualStickActive && Math.abs(this.aircraft.roll) > 0.01) {
-      if (Math.abs(this.aircraft.roll) < 0.12) {
-        rollInput = -this.aircraft.roll * 1.4;
-      }
-    }
+    const { camBasis } = this.getCameraTransform();
+    const focal = this.height * 0.5 / Math.tan(this.currentFovRad * 0.5);
+    const nx = (this.mousePos.x - this.width * 0.5) / focal * this.mouseSensitivity;
+    const rawNy = -((this.mousePos.y - this.height * 0.5) / focal) * this.mouseSensitivity;
+    const ny = this.invertMouseY ? -rawNy : rawNy;
+    const desiredDir = normalize3(
+      add3(camBasis.forward, add3(scale3(camBasis.right, nx), scale3(camBasis.up, ny)))
+    );
+    const planeBasis = computeBasisFromEuler(this.aircraft.yaw, this.aircraft.pitch, this.aircraft.roll);
+    const instr = computeVirtualInstructorInputs(planeBasis, desiredDir, this.aircraft.roll, this.mouseSensitivity);
+    const pitchInput = manualPitch !== 0 ? manualPitch : instr.pitchInput;
+    const rollInput = manualRoll !== 0 ? manualRoll : instr.rollInput;
+    const yawInput = manualYaw !== 0 ? manualYaw : instr.yawInput;
     this.aircraft = stepAircraftFlight3D(
       this.aircraft,
       {
@@ -5050,7 +5037,7 @@ function loadSettings(store = getDefaultStorage()) {
     const sens = typeof parsed.mouseSensitivity === "number" && Number.isFinite(parsed.mouseSensitivity) ? Math.max(0.4, Math.min(2.2, parsed.mouseSensitivity)) : 1;
     return {
       muted: Boolean(parsed.muted),
-      mouseAim: parsed.mouseAim !== void 0 ? Boolean(parsed.mouseAim) : true,
+      mouseAim: true,
       showFoldLines: parsed.showFoldLines !== void 0 ? Boolean(parsed.showFoldLines) : true,
       mouseSensitivity: sens,
       invertMouseY: Boolean(parsed.invertMouseY),
@@ -6382,18 +6369,14 @@ function bootstrap() {
   const controlsOverlay = document.getElementById("controls-overlay");
   const controlsGrid = document.getElementById("controls-bindings-grid");
   const rebindStatus = document.getElementById("controls-rebind-status");
-  const ctrlMouseAim = document.getElementById("ctrl-mouse-aim");
   const ctrlInvertY = document.getElementById("ctrl-invert-y");
   const ctrlMouseSens = document.getElementById("ctrl-mouse-sens");
   const ctrlSensVal = document.getElementById("ctrl-sens-val");
   let listeningAction = null;
   const muteBtn = document.getElementById("btn-toggle-mute");
-  const mouseAimBtn = document.getElementById("btn-toggle-mouse");
   const arenaMuteBtn = document.getElementById("arena-btn-mute");
-  const arenaMouseBtn = document.getElementById("arena-btn-mouse");
   const arenaCamBtn = document.getElementById("arena-btn-cam");
   const renderControlsModal = () => {
-    ctrlMouseAim.checked = settings.mouseAim;
     ctrlInvertY.checked = settings.invertMouseY;
     ctrlMouseSens.value = settings.mouseSensitivity.toFixed(1);
     ctrlSensVal.textContent = `${settings.mouseSensitivity.toFixed(1)}x`;
@@ -6430,8 +6413,8 @@ function bootstrap() {
       const b = settings.bindings;
       const k = (code) => `<kbd>${formatKeyCodeLabel(code)}</kbd>`;
       guideList.innerHTML = `
-        <li><span class="ctrl-keys">Mouse \xB7 ${k(b.toggleAimMode)}</span><span class="ctrl-action">War Thunder Mouse Aim \xB7 Stick Toggle</span></li>
-        <li><span class="ctrl-keys">${k(b.pitchDown)}/${k(b.pitchUp)} \xB7 ${k(b.rollLeft)}/${k(b.rollRight)}</span><span class="ctrl-action">Manual Pitch \xB7 Roll Override</span></li>
+        <li><span class="ctrl-keys">Mouse</span><span class="ctrl-action">Smooth Mouse Flight Aiming</span></li>
+        <li><span class="ctrl-keys">${k(b.pitchDown)}/${k(b.pitchUp)} \xB7 ${k(b.rollLeft)}/${k(b.rollRight)}</span><span class="ctrl-action">Independent Pitch \xB7 Roll Override</span></li>
         <li><span class="ctrl-keys">${k(b.throttleUp)}/${k(b.throttleDown)} \xB7 ${k(b.yawLeft)}/${k(b.yawRight)}</span><span class="ctrl-action">Throttle/WEP \xB7 Rudder Yaw</span></li>
         <li><span class="ctrl-keys">${k(b.fireCannon)}/LMB \xB7 ${k(b.launchMissile)}/RMB \xB7 ${k(b.cycleMissile)}</span><span class="ctrl-action">Cannon \xB7 AIM-9X/120C/7M \xB7 Cycle</span></li>
         <li><span class="ctrl-keys">${k(b.deployCountermeasures)} CM \xB7 ${k(b.toggleCamera)} Cam \xB7 ${k(b.pause)} Pause</span><span class="ctrl-action">Flares+Chaff \xB7 Cockpit \xB7 Pause</span></li>
@@ -6439,24 +6422,19 @@ function bootstrap() {
     }
   };
   const syncSettingsUi = () => {
+    settings.mouseAim = true;
     const muteLabel = settings.muted ? "\u{1F507} Audio Off" : "\u{1F50A} Audio On";
     muteBtn.textContent = muteLabel;
     muteBtn.setAttribute("aria-pressed", String(!settings.muted));
     arenaMuteBtn.textContent = settings.muted ? "\u{1F507}" : "\u{1F50A}";
     arenaMuteBtn.setAttribute("aria-pressed", String(!settings.muted));
-    const mouseLabel = settings.mouseAim ? "\u{1F5B1} WT Mouse Aim: ON" : "\u2328 Stick Aim";
-    mouseAimBtn.textContent = mouseLabel;
-    mouseAimBtn.setAttribute("aria-pressed", String(settings.mouseAim));
-    const aimKey = formatKeyCodeLabel(settings.bindings.toggleAimMode);
     const camKey = formatKeyCodeLabel(settings.bindings.toggleCamera);
-    arenaMouseBtn.textContent = settings.mouseAim ? `\u{1F5B1} WT Mouse [${aimKey}]` : `\u2328 Stick [${aimKey}]`;
-    arenaMouseBtn.setAttribute("aria-pressed", String(settings.mouseAim));
     if (arenaCamBtn) {
       arenaCamBtn.textContent = arena.getCameraMode() === "cockpit" ? `\u{1F6E9} Cockpit [${camKey}]` : `\u{1F3A5} Chase [${camKey}]`;
     }
     sound.setMuted(settings.muted);
     arena.setOptions({
-      mouseAim: settings.mouseAim,
+      mouseAim: true,
       showFoldLines: settings.showFoldLines,
       mouseSensitivity: settings.mouseSensitivity,
       invertMouseY: settings.invertMouseY,
@@ -6470,13 +6448,9 @@ function bootstrap() {
     onHudUpdate: (hud) => updateArenaHud(hud),
     onCameraModeChange: (mode) => {
       if (arenaCamBtn) {
-        arenaCamBtn.textContent = mode === "cockpit" ? "\u{1F6E9} Cockpit [C]" : "\u{1F3A5} Chase [C]";
+        const camKey = formatKeyCodeLabel(settings.bindings.toggleCamera);
+        arenaCamBtn.textContent = mode === "cockpit" ? `\u{1F6E9} Cockpit [${camKey}]` : `\u{1F3A5} Chase [${camKey}]`;
       }
-    },
-    onMouseAimToggle: () => {
-      settings.mouseAim = !settings.mouseAim;
-      syncSettingsUi();
-      sound.playFoldClick();
     },
     onGameOver: (res) => {
       recordScore({
@@ -6536,15 +6510,8 @@ function bootstrap() {
     syncSettingsUi();
     if (!settings.muted) sound.playFoldClick();
   };
-  const toggleMouseAim = () => {
-    settings.mouseAim = !settings.mouseAim;
-    syncSettingsUi();
-    sound.playFoldClick();
-  };
   muteBtn.addEventListener("click", toggleMute);
   arenaMuteBtn.addEventListener("click", toggleMute);
-  mouseAimBtn.addEventListener("click", toggleMouseAim);
-  arenaMouseBtn.addEventListener("click", toggleMouseAim);
   arenaCamBtn?.addEventListener("click", () => {
     arena.toggleCameraMode();
   });
@@ -6579,10 +6546,6 @@ function bootstrap() {
   document.getElementById("btn-pause-controls")?.addEventListener("click", openControlsModal);
   document.getElementById("btn-close-controls")?.addEventListener("click", closeControlsModal);
   document.getElementById("btn-close-controls-bottom")?.addEventListener("click", closeControlsModal);
-  ctrlMouseAim.addEventListener("change", () => {
-    settings.mouseAim = ctrlMouseAim.checked;
-    syncSettingsUi();
-  });
   ctrlInvertY.addEventListener("change", () => {
     settings.invertMouseY = ctrlInvertY.checked;
     syncSettingsUi();
@@ -6597,7 +6560,7 @@ function bootstrap() {
     settings.mouseSensitivity = 1;
     settings.invertMouseY = false;
     listeningAction = null;
-    rebindStatus.textContent = "Restored default War Thunder Mouse Aim & keybinds.";
+    rebindStatus.textContent = "Restored default Mouse Flight & keybinds.";
     syncSettingsUi();
     sound.playFoldClick();
   });
