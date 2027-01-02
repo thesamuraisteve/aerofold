@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="author" content="Steve (@thesamuraisteve)" />
     <title>aerofold — Paper Plane Jet Builder &amp; Dogfight Arena</title>
     <meta
       name="description"
@@ -23,7 +24,7 @@
           <span class="brand-mark" aria-hidden="true">✈</span>
           <div>
             <h1>aerofold</h1>
-            <p class="subtitle">Paper Plane Jet Builder &amp; Dogfight Arena</p>
+            <p class="subtitle">Paper Plane Jet Builder &amp; 3D Combat Flight Sim</p>
           </div>
         </div>
         <div class="topbar-actions">
@@ -33,7 +34,8 @@
             LAUNCH SORTIE ▶
           </button>
         </div>
-      </header>
+        <a href="https://github.com/thesamuraisteve" target="_blank" rel="noopener noreferrer" style="font-size:11px;color:#94a3b8;text-decoration:none;opacity:0.85;margin-left:8px;">by @thesamuraisteve</a>
+    </header>
 
       <main class="hangar-grid">
         <!-- LEFT COLUMN: LIVE 2.5D BLUEPRINT PREVIEW + STATS + SHARE CODE -->
@@ -124,13 +126,13 @@
 
           <div class="card bottom-strip-grid">
             <div class="controls-guide">
-              <h3>Flight Controls</h3>
+              <h3>3D Flight Controls (DCS / War Thunder)</h3>
               <ul>
-                <li><span class="ctrl-keys"><kbd>W</kbd>/<kbd>S</kbd> or <kbd>↑</kbd>/<kbd>↓</kbd></span><span class="ctrl-action">Throttle / Airbrake</span></li>
-                <li><span class="ctrl-keys"><kbd>A</kbd>/<kbd>D</kbd> or <kbd>←</kbd>/<kbd>→</kbd></span><span class="ctrl-action">Bank &amp; Steer · Mouse Aim</span></li>
-                <li><span class="ctrl-keys"><kbd>Space</kbd> / Left Click</span><span class="ctrl-action">Fire Weapon Pod</span></li>
-                <li><span class="ctrl-keys"><kbd>Shift</kbd> / Right Click</span><span class="ctrl-action">Afterburner Boost</span></li>
-                <li><span class="ctrl-keys"><kbd>E</kbd> Roll · <kbd>P</kbd> Pause · <kbd>M</kbd> Mute</span><span class="ctrl-action">Quick Actions</span></li>
+                <li><span class="ctrl-keys"><kbd>W</kbd>/<kbd>S</kbd> · <kbd>Shift</kbd></span><span class="ctrl-action">Throttle / WEP Afterburner</span></li>
+                <li><span class="ctrl-keys"><kbd>A</kbd>/<kbd>D</kbd> · <kbd>↑</kbd>/<kbd>↓</kbd> · <kbd>V</kbd></span><span class="ctrl-action">Roll · Pitch · Mouse-Aim</span></li>
+                <li><span class="ctrl-keys"><kbd>Space</kbd> / LMB · <kbd>F</kbd> / RMB</span><span class="ctrl-action">Cannon · Fox-2 IR Missile</span></li>
+                <li><span class="ctrl-keys"><kbd>X</kbd> Flares · <kbd>C</kbd> Camera</span><span class="ctrl-action">Countermeasures · Cockpit</span></li>
+                <li><span class="ctrl-keys"><kbd>Q</kbd>/<kbd>E</kbd> Yaw · <kbd>P</kbd> Pause · <kbd>M</kbd> Mute</span><span class="ctrl-action">Rudder &amp; Quick Keys</span></li>
               </ul>
             </div>
 
@@ -149,38 +151,21 @@
     <div id="arena-view" class="arena-shell hidden">
       <canvas id="arena-canvas"></canvas>
 
-      <!-- TOP HUD -->
-      <div class="hud-top">
-        <div class="hud-cluster hud-vitals">
-          <div class="hud-bar-group">
-            <div class="hud-bar-label"><span>HULL</span><span id="hud-hp-text">120/120</span></div>
-            <div class="hud-track"><div id="hud-hp-fill" class="hud-fill hp-fill"></div></div>
-          </div>
-          <div class="hud-bar-group">
-            <div class="hud-bar-label"><span>BOOST</span><span id="hud-boost-text">100%</span></div>
-            <div class="hud-track"><div id="hud-boost-fill" class="hud-fill boost-fill"></div></div>
-          </div>
-          <span id="hud-evade-status" class="evade-chip ready">E: ROLL READY</span>
-        </div>
-
-        <div class="hud-cluster hud-center">
-          <div id="hud-wave" class="hud-wave">WAVE 1 · 5 BOGIES</div>
+      <!-- COMPACT CORNER HUD (leaves top-center clear for DCS Heading Tape) -->
+      <div class="hud-top hud-top-3d">
+        <div class="hud-cluster hud-mission-pill">
+          <div id="hud-wave" class="hud-wave">WAVE 1 · 4 BOGIES</div>
           <div class="hud-score-row">
             <span id="hud-score" class="hud-score">0</span>
             <span id="hud-combo" class="hud-combo"></span>
           </div>
-          <div id="hud-buffs" class="hud-buffs"></div>
         </div>
 
         <div class="hud-cluster hud-right">
-          <div class="wind-gauge" title="Current wind direction & speed">
-            <span class="wind-label">WIND</span>
-            <span id="hud-wind-arrow" class="wind-arrow">➤</span>
-            <span id="hud-wind-speed" class="wind-speed">24 kt</span>
-          </div>
-          <button id="arena-btn-mouse" type="button" class="hud-btn">⌨ Keys</button>
-          <button id="arena-btn-mute" type="button" class="hud-btn">🔊</button>
-          <button id="arena-btn-pause" type="button" class="hud-btn">⏸ Pause</button>
+          <button id="arena-btn-cam" type="button" class="hud-btn" title="Toggle 3D Chase Cam / DCS Cockpit [C]">🎥 Chase [C]</button>
+          <button id="arena-btn-mouse" type="button" class="hud-btn" title="Toggle War Thunder Mouse-Aim Virtual Instructor [V]">⌨ Stick [V]</button>
+          <button id="arena-btn-mute" type="button" class="hud-btn" title="Mute Audio [M]">🔊</button>
+          <button id="arena-btn-pause" type="button" class="hud-btn" title="Pause Sortie [P]">⏸ Pause</button>
         </div>
       </div>
 

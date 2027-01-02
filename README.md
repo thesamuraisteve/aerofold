@@ -1,99 +1,95 @@
-<div align="center">
+# AeroFold
 
-# aerofold
+Paper plane jet builder and War Thunder / DCS-style 3D web combat flight simulator.
 
-**Fold custom paper fighter jets and fly them into a 60fps HTML5 Canvas dogfight.**
+**[Launch Live App](https://thesamuraisteve.github.io/aerofold/)** · [Report a Bug](https://github.com/thesamuraisteve/aerofold/issues) · [MIT License](LICENSE) · Zero Runtime Dependencies
 
-[![Play Live](https://img.shields.io/badge/Play%20Live-GitHub%20Pages-0ea5e9?style=flat-square)](https://thesamuraisteve.github.io/aerofold/)
-[![CI](https://github.com/thesamuraisteve/aerofold/actions/workflows/ci.yml/badge.svg)](https://github.com/thesamuraisteve/aerofold/actions/workflows/ci.yml)
-[![Deploy to GitHub Pages](https://github.com/thesamuraisteve/aerofold/actions/workflows/pages.yml/badge.svg)](https://github.com/thesamuraisteve/aerofold/actions/workflows/pages.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-38bdf8.svg)](./LICENSE)
+![AeroFold 3D Dogfight & DCS HUD Preview](docs/preview-dogfight.png)
 
-**[Play aerofold right now in your browser →](https://thesamuraisteve.github.io/aerofold/)**
+<details>
+<summary><strong>View Hangar & Jet Blueprint Builder Preview</strong></summary>
 
-</div>
+![AeroFold Hangar Jet Builder Preview](docs/preview.png)
 
-![AeroFold Hangar and Dogfight preview](docs/preview.png)
+</details>
 
----
+## Quick Start
 
-## What is aerofold?
+Play instantly in your browser via GitHub Pages (zero install), or run locally:
 
-Remember folding notebook paper into sleek jet darts in class and swearing yours flew faster than everyone else's? **aerofold** turns that into an actual aircraft builder and arcade dogfighter.
-
-Before launching, you fold your jet from modular paper parts — wings, stabilizers, nose weights, boosters, weapon pods, paper stock, paint, and nose art. Every part shifts real flight physics: top speed, turn rate, stall lift, hull HP, boost drain, and weapon handling. Then you launch straight into an origami sky full of shifting winds, thermal updrafts, enemy squadrons, and multi-phase Ace Bosses.
-
-Zero frameworks, zero runtime dependencies, and all sound effects are synthesized live with the Web Audio API.
-
----
-
-## Hangar & Customization
-
-Mix and match parts while watching your jet bank on the live 2.5D blueprint drafting table (drag to tilt, double-click to reset):
-
-| Slot | Options | What It Changes |
-| :--- | :--- | :--- |
-| **Wing Geometry** | Classic Dart, Swept Delta, Forward-Swept Raptor, Stealth Diamond, Wide Glider, Variable-Sweep Tomcat | Top speed, turn authority, lift/stall resistance, and weapon mounts |
-| **Tail & Stabilizers** | Twin V-Tail, Canard Delta, High-T Stabilizer, Clip-Wing Agile | Pitch snap, gust recovery, and roll agility |
-| **Nose & Weighting** | Paperclip Heavy Nose, Needle Supersonic, Reinforced Bumper, Twin-Intake | Hull HP, frontal hitbox size, and dive speed |
-| **Propulsion** | Rubber-Band Slingshot, Micro-Jet Afterburner, Dual Pulse Thruster, Glide-Boost Capacitors | Afterburner thrust, energy drain, recharge rate, and thermal harvesting |
-| **Weapon Pods** | Staple Twin-Cannon, Rubber-Band Homing Missiles, Confetti Flak Burst, Laser-Pointer Beam | Fire cadence, projectile spread, homing lock, and piercing beams |
-| **Paper Stock & Paint** | Notebook Grid, Blueprint Cyan, Origami Gold, Stealth Carbon, Crimson Ace, Holo Violet Foil + custom hex | Fold texture, crease sheen, and primary/accent colors |
-| **Squadron Decals** | Clean Fold, Wing Stripes, Ace Star, Shark Mouth, Chevron Bolt, Sky Roundel | Clipped vector wing insignia and nose art |
-
-Hover any part to preview it on the airframe with live stat deltas on the 5-axis radar chart. Save favorite builds locally in your Hangar, or copy an `AF1:...` Blueprint Share Code to trade designs with friends.
-
----
-
-## Dogfight Arena
-
-- **Fair, snappy launches** — Spawn in the lower-center airspace with a 2.5-second shimmer shield while incoming waves form up from the outer edges.
-- **Dynamic paper-craft skies** — Faceted origami clouds, blueprint parallax grids, curved wind ribbons, and swirling thermal updrafts that slingshot your jet and recharge boost.
-- **Escalating waves & Ace Bosses** — Fight Scout Darts, Agile Interceptors, Heavy Paper Bombers, Origami Supply Crates, and multi-phase Ace Boss jets every 4th wave.
-- **Synthesized audio** — Paper-fold clicks, staple cannons, homing zips, confetti flak bursts, and boss warnings generated procedurally with Web Audio (toggle mute anytime with `M`).
-
----
-
-## Flight Controls
-
-| Input | Action |
-| :--- | :--- |
-| `W` / `S` or `↑` / `↓` | Throttle up / Airbrake |
-| `A` / `D` or `←` / `→` | Bank & steer (or switch to **Mouse Aim**) |
-| `Space` or **Left Click** | Fire equipped weapon pod |
-| `Shift` or **Right Click** | Afterburner boost |
-| `E` | Barrel-roll evade (brief i-frames + forward burst) |
-| `P` or `Esc` | Pause / Resume sortie |
-| `M` | Toggle audio mute |
-| `R` *(on Game Over)* | Instant retry with current jet |
-
----
-
-## Running Locally
-
-Requires **Node.js 20+**.
+- **Browser (no install):** Open **[https://thesamuraisteve.github.io/aerofold/](https://thesamuraisteve.github.io/aerofold/)**
+- **Run locally:**
 
 ```bash
 git clone https://github.com/thesamuraisteve/aerofold.git
 cd aerofold
 npm install
-npm run build
 npm run dev
 ```
 
-Open `http://localhost:4173` in your browser. `npm run dev` runs an `esbuild` watcher alongside a zero-dependency local static server.
+<details>
+<summary><strong>Installation Help &amp; Troubleshooting (Windows, PowerShell, <code>npm.cmd</code>)</strong></summary>
 
-| Script | What it does |
+### Prerequisites
+- **Node.js 18+** (includes `npm`) — download LTS from [nodejs.org](https://nodejs.org/)
+- **Git** — download from [git-scm.com](https://git-scm.com/)
+
+### If `npm` fails on Windows PowerShell
+Windows PowerShell often blocks `npm.ps1` with:
+> `npm.ps1 cannot be loaded because running scripts is disabled on this system.`
+
+You have **three easy ways** to fix this:
+1. **Use `npm.cmd` instead of `npm`** (fastest, no system changes):
+   ```powershell
+   npm.cmd install
+   npm.cmd run build
+   npm.cmd run dev
+   ```
+2. **Or run the commands in Command Prompt (`cmd`)** or Git Bash instead of PowerShell.
+3. **Or allow local scripts for your user account** once in PowerShell, then use normal `npm`:
+   ```powershell
+   Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+   ```
+
+### Other common issues
+- **`node` or `npm` is not recognized:** Install Node.js LTS from [nodejs.org](https://nodejs.org/) and close/reopen your terminal so `PATH` refreshes.
+- **`npm.cmd` still not found:** Add `C:\Program Files\nodejs\` to your Windows System `PATH` or run the Node.js installer's Repair option.
+- **No Node.js installed?** You do not need Node.js to use AeroFold — just open the live link at [https://thesamuraisteve.github.io/aerofold/](https://thesamuraisteve.github.io/aerofold/) in any modern browser.
+
+</details>
+
+<details>
+<summary><strong>Key Features</strong></summary>
+
+- Modular Paper Jet Hangar with 6 wing geometries, 6 tail stabilizers, 6 nose cones, 6 weapon bays, paper stocks, decals, and live aerodynamics radar chart.
+- True 3D War Thunder / DCS-style combat flight engine with energy-maneuverability physics (speed bleed in climbs, dive acceleration, G-load induced drag, and stalls).
+- Toggleable 3D Chase Camera and DCS Glass Cockpit HUD (`C`) featuring pitch ladder, bank arc, IAS/Mach tape, altitude/VSI tape, and heading compass.
+- Air-to-Air PPI Radar scope, dynamic gun lead pip, AIM-9F infrared seeker lock tones, Fox-2 homing missiles (`F`), and hot countermeasure flares (`X`).
+- Zero runtime dependencies, pure TypeScript + HTML5 Canvas + Web Audio synthesizer, with 33 unit tests.
+
+</details>
+
+<details>
+<summary><strong>Flight Controls & Development Scripts</strong></summary>
+
+| Control | Action |
 | :--- | :--- |
-| `npm run dev` | Watch TypeScript sources and serve locally on port `4173` |
-| `npm run build` | Type-check/emit (`dist/`) and bundle browser ESM (`assets/app.js`) |
-| `npm run typecheck` | Run strict `tsc --noEmit` |
-| `npm test` | Run Vitest unit tests (`tests/**/*.test.ts`) |
+| **Mouse / `W` `S` `A` `D`** | Pitch, roll, and instructor aim (toggle Stick vs Mouse-Aim with `V`) |
+| **`Q` / `E`** | Rudder yaw left / right |
+| **`Shift` / `Ctrl`** | Increase / decrease throttle (hold `Shift` at 100% for WEP afterburner) |
+| **`Space` / Left Click** | Fire nose cannon (aim at yellow lead pip) |
+| **`F` / Right Click** | Launch Fox-2 IR homing missile when seeker locks |
+| **`X`** | Deploy countermeasure flares to spoof incoming missiles |
+| **`C`** | Switch between 3D Chase Cam and DCS Cockpit HUD |
+| **`P`** | Pause sortie |
+
+```bash
+npm run build      # Compile TypeScript and bundle assets/app.js
+npm test           # Run all 33 physics, radar, and aerodynamics tests
+```
+
+</details>
 
 ---
 
-## Contributing & License
-
-Pull requests and bug reports are welcome — see [CONTRIBUTING.md](./CONTRIBUTING.md) for details.
-
-Licensed under the [MIT License](./LICENSE).
+Built by **[Steve (@thesamuraisteve)](https://github.com/thesamuraisteve)** · Copyright (c) 2026 Steve (@thesamuraisteve) · Released under the [MIT License](LICENSE).
